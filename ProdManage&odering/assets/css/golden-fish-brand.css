@@ -1,0 +1,120 @@
+:root {
+    --gold-fish-gold: #f5c400;
+    --gold-fish-gold-dark: #d7ad00;
+    --gold-fish-red: #b73a2f;
+    --gold-fish-dark: #302d29;
+    --gold-fish-cream: #fff9e8;
+    --gold-fish-border: #e9dfc8;
+    --gold-fish-muted: #777168;
+}
+
+body {
+    background-color: #fffdf7;
+    color: var(--gold-fish-dark);
+}
+
+.brand-logo {
+    display: block;
+    width: 60px;
+    height: 60px;
+    flex: 0 0 60px;
+    object-fit: contain;
+}
+
+.brand-name {
+    color: var(--gold-fish-dark);
+}
+
+.brand-name small {
+    color: var(--gold-fish-muted);
+}
+
+.btn-fish-primary {
+    border-color: var(--gold-fish-gold);
+    background-color: var(--gold-fish-gold);
+    color: var(--gold-fish-dark);
+}
+
+.btn-fish-primary:hover {
+    border-color: var(--gold-fish-gold-dark);
+    background-color: var(--gold-fish-gold-dark);
+    color: var(--gold-fish-dark);
+}
+
+.btn-fish-primary:focus-visible {
+    box-shadow: 0 0 0 3px rgba(245, 196, 0, .35);
+}
+
+.btn-fish-primary:disabled {
+    border-color: #e8dfc7;
+    background-color: #e8dfc7;
+    color: #777168;
+}
+
+.btn-fish-secondary {
+    border-color: var(--gold-fish-border);
+    background-color: #fff;
+    color: var(--gold-fish-dark);
+}
+
+.btn-fish-secondary:hover {
+    border-color: var(--gold-fish-gold-dark);
+    background-color: var(--gold-fish-cream);
+    color: var(--gold-fish-dark);
+}
+
+.btn-fish-danger {
+    min-height: 46px;
+    border: 1px solid var(--gold-fish-red);
+    border-radius: 10px;
+    background-color: var(--gold-fish-red);
+    color: #fff;
+    font-weight: 800;
+    padding-inline: 22px;
+}
+
+.btn-fish-danger:hover {
+    border-color: #c71f23;
+    background-color: #c71f23;
+    color: #fff;
+}
+
+.form-control:focus,
+.form-select:focus {
+    border-color: var(--gold-fish-gold-dark);
+    box-shadow: 0 0 0 3px rgba(245, 196, 0, .2);
+}
+
+.category-link.active {
+    border-color: var(--gold-fish-red);
+    background-color: var(--gold-fish-red);
+    color: #fff;
+}
+
+.category-link:hover:not(.active) {
+    border-color: var(--gold-fish-red);
+    background-color: #fff2ef;
+    color: var(--gold-fish-red);
+}
+
+.cart-count {
+    background-color: #fbe9e6;
+    color: var(--gold-fish-red);
+}
+
+.alert-success {
+    border-color: #efd77c;
+    background-color: #fff9df;
+    color: #51451f;
+}
+
+.alert-danger {
+    border-color: #f0c7c3;
+    background-color: #fff2f0;
+    color: #8f2926;
+}
+
+::selection {
+    background: rgba(245, 196, 0, .35);
+    color: var(--gold-fish-dark);
+}
