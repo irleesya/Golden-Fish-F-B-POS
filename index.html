@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="light only">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Golden Fish F&amp;B POS</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="css/theme.css">
+</head>
+
+<body>
+  <div class="app">
+    <!-- Left Navigation Sidebar -->
+    <nav class="side" aria-label="Main">
+      <div class="brand"><span class="logo">🐟</span><b>Golden Fish</b></div>
+      <button class="nv" data-v="home"><span class="ico">🏠</span><span class="t">Home page</span></button>
+      <button class="nv" data-v="menu"><span class="ico">📖</span><span class="t">Menu</span></button>
+      <button class="nv" data-v="orders"><span class="ico">🛒</span><span class="t">Orders</span><span class="bn" id="pendingOrderBadge"></span></button>
+      <button class="nv" data-v="inv"><span class="ico">📦</span><span class="t">Inventory</span><span class="dot" id="inventoryAlertDot"></span></button>
+      <button class="nv" data-v="was"><span class="ico">🗒️</span><span class="t">Wastage Log</span></button>
+      <button class="nv" data-v="ana" id="navAnalyticsBtn"><span class="ico">📈</span><span class="t">Analytics</span></button>
+      <button class="nv" data-v="staff" id="navStaffBtn"><span class="ico">👥</span><span class="t">Staff</span></button>
+      <button class="nv" data-v="set"><span class="ico">⚙️</span><span class="t">Settings</span></button>
+      <div class="sp"></div>
+      <hr>
+      <button class="nv" id="logoutBtn"><span class="ico">↪</span><span class="t">Log out</span></button>
+    </nav>
+
+    <!-- Main Workspace -->
+    <div class="main" id="mainWorkspace">
+      <section class="view" id="v-home"></section>
+
+      <section class="view" id="v-menu">
+        <div class="pos">
+          <div>
+            <div class="hd">
+              <h1>Menu</h1>
+              <label class="sr">🔍<input id="menuSearchInput" placeholder="Search menu..." aria-label="Search menu"></label>
+            </div>
+            <div class="cps" id="menuCategoryPills"></div>
+            <div class="tiles" id="menuTilesGrid"></div>
+          </div>
+
+          <aside class="cart">
+            <div class="tl">
+              <h2>Current order</h2>
+              <span class="note" id="previewOrderId"></span>
+            </div>
+            <div class="mrow">
+              <input class="in" id="memberPhoneInput" inputmode="tel" placeholder="Member phone, e.g. 012-3456789" aria-label="Member phone">
+              <button class="btn sm" id="findMemberBtn">Find</button>
+            </div>
+            <div id="memberStatusBox"></div>
+            <div class="lines" id="cartLinesBox"></div>
+            <div id="cartTotalsBox"></div>
+            <div class="pays" id="paymentMethodPills"></div>
+            <div class="r2" style="margin:0">
+              <button class="btn alt" id="holdOrderBtn">Hold order</button>
+              <button class="btn" id="chargeOrderBtn">Charge</button>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <section class="view" id="v-orders">
+        <div class="hd"><h1>Orders</h1></div>
+        <div class="box" style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Order</th>
+                <th>When</th>
+                <th>Items</th>
+                <th>Staff</th>
+                <th class="r">Total</th>
+                <th>Status</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="ordersTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="view" id="v-inv">
+        <div class="hd">
+          <h1>Branch Inventory Monitor</h1>
+          <label class="sr">🔍<input id="inventorySearchInput" placeholder="Search ingredient or batch..." aria-label="Search inventory"></label>
+          <div class="mw">
+            <button class="fb" id="inventoryFilterBtn">☰ Filter</button>
+            <div class="menu" id="inventoryFilterMenu"></div>
+          </div>
+        </div>
+        <div class="cps" id="inventoryCategoryPills"></div>
+        <div class="grid" id="inventoryGrid"></div>
+      </section>
+
+      <section class="view" id="v-was">
+        <div class="hd" style="margin-bottom:12px">
+          <label class="sr" style="max-width:none">🔍<input id="wastageSearchTopInput" placeholder="Search ingredient, batch..." aria-label="Search wastage"></label>
+          <div class="mw">
+            <button class="fb dk" id="wastageSortBtn">☰ Filter</button>
+            <div class="menu" id="wastageSortMenu"></div>
+          </div>
+        </div>
+        <div class="hd" style="margin-bottom:12px"><h1>Stock Wastage Log</h1></div>
+        <div class="cps" id="wastageTypePills"></div>
+
+        <div class="two">
+          <div class="box">
+            <h2>Log New Wastage</h2>
+            <label class="f" for="wastageItemSelect">Select Ingredient / Inventory Item</label>
+            <select class="in" id="wastageItemSelect"></select>
+
+            <label class="f" for="wastageOrderInput">Optional Order ID</label>
+            <input class="in" id="wastageOrderInput" placeholder="ORD-202611-09">
+
+            <div class="r2">
+              <div>
+                <label class="f" for="wastageQtyInput">Wastage Quantity</label>
+                <input class="in" id="wastageQtyInput" type="number" min="0" step="0.1" value="2.5">
+                <div class="note" id="wastageUnitNote"></div>
+              </div>
+              <div>
+                <label class="f" for="wastageTypeSelect">Wastage Type</label>
+                <select class="in" id="wastageTypeSelect"></select>
+              </div>
+            </div>
+
+            <label class="f" for="wastageReasonInput">Reason</label>
+            <div class="chips" id="wastageReasonChips"></div>
+            <textarea class="in" id="wastageReasonInput" rows="2" placeholder="What happened?"></textarea>
+
+            <div class="cost"><span>Estimated Cost</span><b id="wastageCostDisplay"></b></div>
+            <div class="note" id="wastageMathNote"></div>
+            <div class="note" id="wastageAfterStockNote"></div>
+            <p class="err" id="wastageErrorMsg" role="alert"></p>
+            <button class="btn dk" id="submitWastageBtn">Submit Write-Off</button>
+          </div>
+
+          <div class="box">
+            <div class="tl">
+              <h2>Recent Wastage Log</h2>
+              <div style="display:flex;gap:8px">
+                <label class="sr" style="height:46px;min-width:150px;padding:0 14px;border-radius:12px;box-shadow:none">🔍<input id="wastageSearchTableInput" placeholder="Search" aria-label="Search log"></label>
+                <button class="ib" id="refreshWastageBtn" aria-label="Refresh log">↻</button>
+              </div>
+            </div>
+            <div class="note" id="wastageWeeklySummary"></div>
+            <div style="overflow-x:auto">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Item</th>
+                    <th>Qty</th>
+                    <th>Cost</th>
+                    <th>Reason</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="wastageLogTableBody"></tbody>
+              </table>
+            </div>
+            <button class="vl" id="toggleAllWastageBtn">View All Logs</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="view" id="v-ana">
+        <div class="hd">
+          <h1>Sales Analytics</h1>
+          <select class="sel" id="branchSelect" aria-label="Branch">
+            <option>Telipok Branch</option>
+            <option>Campus Kiosk</option>
+            <option>All Branches</option>
+          </select>
+          <div class="mw">
+            <button class="fb" id="exportReportBtn" style="background:var(--brand-red);box-shadow:none">⭳ Export Report</button>
+            <div class="menu" id="exportReportMenu">
+              <button data-x="CSV">CSV file</button>
+              <button data-x="PDF">PDF (print)</button>
+            </div>
+          </div>
+        </div>
+        <div class="cps" id="analyticsPeriodPills"></div>
+        <div class="kp" id="analyticsKpiGrid"></div>
+
+        <div class="an">
+          <div class="card">
+            <div class="tl">
+              <h2>Sales Performance Trend</h2>
+              <div class="leg"><span>Revenue</span><span id="trendLegendAvgLabel">7-day average</span></div>
+            </div>
+            <div class="note" id="analyticsDateRangeNote"></div>
+            <div id="analyticsChartContainer"></div>
+          </div>
+
+          <div class="card">
+            <h2 style="margin-bottom:12px">Employee Sales Summary</h2>
+            <div class="note lr" style="background:none;margin:0;grid-template-columns:44px 1fr 70px 100px">
+              <span></span><b>Staff Member</b><b class="r">Orders</b><b class="r">Revenue</b>
+            </div>
+            <div id="employeeLeaderboard"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="view" id="v-staff">
+        <div class="hd"><h1>Staff</h1></div>
+        <div class="box" style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Role</th>
+                <th>Branch</th>
+                <th class="r">Orders this month</th>
+                <th class="r">Sales this month</th>
+              </tr>
+            </thead>
+            <tbody id="staffTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="view" id="v-set">
+        <div class="hd"><h1>Settings</h1></div>
+        <div class="two" style="grid-template-columns:minmax(300px,520px)">
+          <div class="box">
+            <h2>Branch and loyalty</h2>
+            <p>JJ Golden Fish Food Supply Sdn Bhd · Telipok Branch</p>
+            <p class="note">Members earn 1 point for every RM 1 spent. Every 100 points redeems RM 2.00 off an order.</p>
+          </div>
+          <div class="box">
+            <h2>Demo data</h2>
+            <p class="note">Restores the starting stock, orders, wastage entries and member points, then returns to sign-in.</p>
+            <button class="btn" id="resetDemoBtn">Reset demo</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Role Sign-In Overlay -->
+  <div id="login">
+    <div class="lg">
+      <div class="logo">🐟</div>
+      <h1 style="font-size:28px;flex:none;min-width:0">Golden Fish</h1>
+      <p class="note">Telipok Branch · choose who is signing in</p>
+      <button class="btn" data-role="Manager" style="border-radius:16px">Manager<small>Eddie Tang Yong Kong</small></button>
+      <button class="btn alt" data-role="Cashier" style="border-radius:16px">Cashier<small>Irleesya Erza</small></button>
+    </div>
+  </div>
+
+  <dialog id="modalDialog"></dialog>
+  <div class="toast" id="toastBanner" role="status"></div>
+
+  <!-- Load scripts in dependency order -->
+  <script src="js/config.js"></script>
+  <script src="js/seed-data.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/views-pos.js"></script>
+  <script src="js/views-branch.js"></script>
+  <script src="js/views-analytics.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
