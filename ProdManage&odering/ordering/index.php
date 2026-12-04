@@ -1,6 +1,9 @@
 <?php
-session_start();
-require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../includes/bootstrap.php';
+require_staff_ordering();
+
+$user = $currentUser;
+$activeModule = 'ordering';
 
 function escapeOutput(string $value): string
 {
@@ -77,12 +80,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirectToCatalog();
     }
 
-    $action = $_POST['action'] ?? '';
+    $actionValue = $_POST['action'] ?? '';
+    $action = is_string($actionValue) ? $actionValue : '';
     $cartKeyValue = $_POST['cart_key'] ?? '';
     $cartKey = is_string($cartKeyValue) ? $cartKeyValue : '';
     $message = '';
 
-    if ($action === 'clear') {
+    if ($action === 'select_member') {
+        $memberId = filter_var($_POST['member_id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$memberId || $memberId < 1) {
+            $_SESSION['ordering_flash'] = [
+                'type' => 'danger',
+                'message' => 'Please select a valid member.'
+            ];
+        } else {
+            $memberStatement = $pdo->prepare(
+                "SELECT id FROM members WHERE id = ? AND status = 'active'"
+            );
+            $memberStatement->execute([$memberId]);
+            if (!$memberStatement->fetchColumn()) {
+                $_SESSION['ordering_flash'] = [
+                    'type' => 'danger',
+                    'message' => 'This member is no longer active.'
+                ];
+            } else {
+                $_SESSION['ordering_member_id'] = (int) $memberId;
+                $_SESSION['ordering_flash'] = [
+                    'type' => 'success',
+                    'message' => 'Member selected for this order.'
+                ];
+            }
+        }
+        redirectToCatalog();
+    } elseif ($action === 'clear_member') {
+        unset($_SESSION['ordering_member_id']);
+        $_SESSION['ordering_flash'] = [
+            'type' => 'success',
+            'message' => 'Member removed from this order.'
+        ];
+        redirectToCatalog();
+    } elseif ($action === 'clear') {
         $_SESSION['ordering_cart'] = [];
         $_SESSION['ordering_flash'] = [
             'type' => 'success',
@@ -142,6 +179,8 @@ $searchValue = $_GET['search'] ?? '';
 $categoryValue = $_GET['category'] ?? '';
 $search = is_string($searchValue) ? trim($searchValue) : '';
 $category = is_string($categoryValue) ? trim($categoryValue) : '';
+$memberSearchValue = $_GET['member_search'] ?? '';
+$memberSearch = is_string($memberSearchValue) ? trim($memberSearchValue) : '';
 $categories = [
     '' => 'All',
     'Milk Tea' => 'Milk Tea',
@@ -149,6 +188,46 @@ $categories = [
     'Popcorn' => 'Popcorn',
     'Other' => 'Other'
 ];
+
+$memberLookupResults = [];
+if ($memberSearch !== '') {
+    $memberSearchStatement = $pdo->prepare(
+        "SELECT id, full_name, phone_number
+         FROM members
+         WHERE status = 'active'
+           AND (phone_number LIKE ? OR full_name LIKE ?)
+         ORDER BY full_name, phone_number
+         LIMIT 20"
+    );
+    $memberSearchTerm = '%' . $memberSearch . '%';
+    $memberSearchStatement->execute([$memberSearchTerm, $memberSearchTerm]);
+    $memberLookupResults = $memberSearchStatement->fetchAll();
+}
+
+$selectedMember = false;
+$selectedMemberId = filter_var($_SESSION['ordering_member_id'] ?? null, FILTER_VALIDATE_INT);
+if ($selectedMemberId && $selectedMemberId > 0) {
+    $selectedMemberStatement = $pdo->prepare(
+        "SELECT m.id, m.full_name, m.phone_number,
+                COALESCE((
+                    SELECT SUM(lt.points_changed)
+                    FROM loyalty_transactions lt
+                    WHERE lt.member_id = m.id
+                ), 0) AS points_balance,
+                COALESCE((
+                    SELECT SUM(o.loyalty_points_redeemed)
+                    FROM orders o
+                    WHERE o.member_id = m.id AND o.order_status = 'Pending'
+                ), 0) AS reserved_points
+         FROM members m
+         WHERE m.id = ? AND m.status = 'active'"
+    );
+    $selectedMemberStatement->execute([$selectedMemberId]);
+    $selectedMember = $selectedMemberStatement->fetch();
+    if ($selectedMember === false) {
+        unset($_SESSION['ordering_member_id']);
+    }
+}
 
 $sql = "SELECT product_id, product_name, category, price, description, image_path
         FROM products
@@ -326,6 +405,13 @@ foreach ($cartProducts as $cartProduct) {
         break;
     }
 }
+$availableLoyaltyPoints = $selectedMember !== false
+    ? max(0, (int) $selectedMember['points_balance'] - (int) $selectedMember['reserved_points'])
+    : 0;
+$maximumRedeemablePoints = min(
+    intdiv($availableLoyaltyPoints, 100) * 100,
+    intdiv(max(0, $cartSubtotalCents - 1), 200) * 100
+);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -337,52 +423,16 @@ foreach ($cartProducts as $cartProduct) {
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
     <style>
         :root {
-            --gold-fish-red: #b73a2f;
-            --gold-fish-dark: #262a35;
-            --gold-fish-cream: #faf8f4;
-            --gold-fish-border: #e8e4dc;
-            --gold-fish-muted: #77766f;
+            --gold-fish-red: #a50f2a;
+            --gold-fish-dark: #1f1410;
+            --gold-fish-cream: #fffaf0;
+            --gold-fish-border: #e6d5b8;
+            --gold-fish-muted: #7a6556;
         }
 
         body {
             min-height: 100vh;
-            background: #f5f4ef;
             color: var(--gold-fish-dark);
-            font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
-        }
-
-        .topbar {
-            height: 72px;
-            background: #fff;
-            border-bottom: 1px solid var(--gold-fish-border);
-        }
-
-        .brand-mark {
-            width: 42px;
-            height: 42px;
-            border-radius: 12px;
-            background: var(--gold-fish-red);
-            color: #fff;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            font-weight: 800;
-            letter-spacing: -1px;
-        }
-
-        .brand-name {
-            font-size: 15px;
-            font-weight: 800;
-            line-height: 1.1;
-            letter-spacing: .3px;
-        }
-
-        .brand-name small {
-            display: block;
-            color: var(--gold-fish-muted);
-            font-size: 11px;
-            font-weight: 600;
-            margin-top: 4px;
         }
 
         .page-shell {
@@ -526,6 +576,19 @@ foreach ($cartProducts as $cartProduct) {
             border: 0;
             background: transparent;
             cursor: pointer;
+        }
+
+        .product-select-form.is-submitting .product-card::after {
+            position: absolute;
+            inset: 0;
+            z-index: 3;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(255, 255, 255, .86);
+            color: var(--gold-fish-red);
+            content: "Adding...";
+            font-weight: 800;
         }
 
         .product-select-form:hover .product-card {
@@ -751,11 +814,35 @@ foreach ($cartProducts as $cartProduct) {
             font-size: 38px;
         }
 
-        @media (max-width: 575.98px) {
-            .topbar {
-                height: 64px;
-            }
+        .product-options-modal .modal-content {
+            border: 1px solid var(--border-warm);
+            border-radius: 16px;
+            background: var(--surface-ivory);
+        }
 
+        .product-options-modal .modal-header {
+            border-bottom: 1px solid var(--border-warm);
+        }
+
+        .product-options-modal .modal-title {
+            color: var(--ink-primary);
+            font-weight: 800;
+        }
+
+        .product-options-modal .modal-subtitle {
+            color: var(--ink-muted);
+        }
+
+        .product-options-modal .option-group + .option-group {
+            border-top: 1px solid var(--border-warm);
+        }
+
+        .product-options-modal .form-check-input:checked {
+            border-color: var(--brand-red);
+            background-color: var(--brand-red);
+        }
+
+        @media (max-width: 575.98px) {
             .page-title {
                 font-size: 21px;
             }
@@ -770,39 +857,104 @@ foreach ($cartProducts as $cartProduct) {
             }
         }
     </style>
-    <link href="../assets/css/golden-fish-brand.css" rel="stylesheet">
+    <link href="../assets/css/golden-fish-brand.css?v=2" rel="stylesheet">
+    <link rel="stylesheet" href="<?php echo escapeOutput(project_url('theme.css') . '?v=9'); ?>">
 </head>
 <body>
-    <header class="topbar d-flex align-items-center">
-        <div class="container-fluid px-4 px-lg-5 d-flex align-items-center">
-            <div class="d-flex align-items-center gap-3">
-                <img src="../assets/brand/golden-fish-logo.png" alt="Golden Fish" class="brand-logo">
-                <div class="brand-name">F&amp;B POS</div>
-            </div>
-        </div>
-    </header>
-
-    <main class="container page-shell py-3 py-lg-4">
-        <div class="d-flex align-items-center justify-content-between gap-3 mb-3">
+    <div class="staff-page">
+        <?php require __DIR__ . '/../../Golden Fish POS system/includes/staff_topbar.php'; ?>
+        <main class="home-main ordering-main">
+        <div class="container page-shell py-3 py-lg-4">
+        <header class="home-header">
             <div>
                 <h1 class="page-title mb-1">New Order</h1>
                 <p class="page-subtitle mb-0">Select products to add them to the current order.</p>
             </div>
-            <a href="orders.php" class="btn btn-fish-secondary btn-sm">
-                <i class="bi bi-receipt me-1"></i>Order Management
-            </a>
-        </div>
+        </header>
 
-        <?php if ($flash): ?>
-            <div class="alert alert-<?php echo escapeOutput((string) $flash['type']); ?> alert-dismissible fade show" role="alert">
-                <?php echo escapeOutput((string) $flash['message']); ?>
-                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-            </div>
-        <?php endif; ?>
+        <div id="ordering-feedback" aria-live="polite">
+            <?php if ($flash): ?>
+                <div class="alert alert-<?php echo escapeOutput((string) $flash['type']); ?> alert-dismissible fade show" role="alert">
+                    <?php echo escapeOutput((string) $flash['message']); ?>
+                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                </div>
+            <?php endif; ?>
+        </div>
 
         <div class="row g-4 ordering-layout">
             <section class="col-lg-8" aria-label="Available products">
                 <div class="filter-panel mb-3">
+                    <div class="border-bottom pb-3 mb-3">
+                        <h2 class="h6 fw-bold mb-1">Member for this Order</h2>
+                        <?php if ($selectedMember !== false): ?>
+                            <div class="alert alert-success d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 mb-2">
+                                <span>
+                                    Selected:
+                                    <?php echo $selectedMember['full_name'] !== null && trim((string) $selectedMember['full_name']) !== ''
+                                        ? escapeOutput((string) $selectedMember['full_name']) . ' · '
+                                        : ''; ?>
+                                    <?php echo escapeOutput((string) $selectedMember['phone_number']); ?>
+                                    <small class="d-block">
+                                        Available Loyalty Points: <?php echo number_format($availableLoyaltyPoints); ?>
+                                    </small>
+                                </span>
+                                <form action="index.php" method="POST">
+                                    <input type="hidden" name="csrf_token" value="<?php echo escapeOutput($_SESSION['ordering_csrf_token']); ?>">
+                                    <input type="hidden" name="action" value="clear_member">
+                                    <input type="hidden" name="return_search" value="<?php echo escapeOutput($search); ?>">
+                                    <input type="hidden" name="return_category" value="<?php echo escapeOutput($category); ?>">
+                                    <button type="submit" class="btn btn-fish-secondary btn-sm">Remove Member</button>
+                                </form>
+                            </div>
+                        <?php else: ?>
+                            <p class="small text-secondary mb-2">Optional: find a registered member to link to this order.</p>
+                        <?php endif; ?>
+
+                        <form action="index.php" method="GET" class="row g-2 align-items-end">
+                            <input type="hidden" name="search" value="<?php echo escapeOutput($search); ?>">
+                            <input type="hidden" name="category" value="<?php echo escapeOutput($category); ?>">
+                            <div class="col">
+                                <label for="member_search" class="form-label small fw-semibold">Search by name or phone number</label>
+                                <input id="member_search" type="search" class="form-control" name="member_search"
+                                       value="<?php echo escapeOutput($memberSearch); ?>" placeholder="Enter member name or phone number">
+                            </div>
+                            <div class="col-auto d-grid">
+                                <button type="submit" class="btn btn-fish-secondary">Find Member</button>
+                            </div>
+                        </form>
+                        <?php if ($memberSearch !== ''): ?>
+                            <?php if ($memberLookupResults === []): ?>
+                                <p class="small text-secondary mt-2 mb-0">No active members matched that search.</p>
+                            <?php else: ?>
+                                <form action="index.php" method="POST" class="row g-2 align-items-end mt-1">
+                                    <input type="hidden" name="csrf_token" value="<?php echo escapeOutput($_SESSION['ordering_csrf_token']); ?>">
+                                    <input type="hidden" name="action" value="select_member">
+                                    <input type="hidden" name="return_search" value="<?php echo escapeOutput($search); ?>">
+                                    <input type="hidden" name="return_category" value="<?php echo escapeOutput($category); ?>">
+                                    <div class="col">
+                                        <label for="member_id" class="form-label small fw-semibold">Matching Members</label>
+                                        <select id="member_id" name="member_id" class="form-select" required>
+                                            <option value="">Select a member</option>
+                                            <?php foreach ($memberLookupResults as $member): ?>
+                                                <?php
+                                                $memberName = trim((string) ($member['full_name'] ?? ''));
+                                                $memberLabel = ($memberName !== '' ? $memberName . ' · ' : '')
+                                                    . $member['phone_number']
+                                                    . ' · MEM-' . str_pad((string) $member['id'], 6, '0', STR_PAD_LEFT);
+                                                ?>
+                                                <option value="<?php echo (int) $member['id']; ?>"><?php echo escapeOutput($memberLabel); ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                    <div class="col-auto d-grid">
+                                        <button type="submit" class="btn btn-fish-primary">Select Member</button>
+                                    </div>
+                                </form>
+                            <?php endif; ?>
+                        <?php endif; ?>
+
+                    </div>
+
                     <form action="index.php" method="GET" class="row g-2 mb-3">
                         <input type="hidden" name="category" value="<?php echo escapeOutput($category); ?>">
                         <div class="col">
@@ -917,7 +1069,8 @@ foreach ($cartProducts as $cartProduct) {
                 <?php endif; ?>
             </section>
 
-            <aside class="col-lg-4" aria-label="Shopping cart">
+            <aside id="shopping-cart" class="col-lg-4" aria-label="Shopping cart"
+                   data-subtotal-cents="<?php echo (int) $cartSubtotalCents; ?>">
                 <section class="cart-panel">
                     <div class="cart-heading d-flex align-items-center justify-content-between">
                         <div>
@@ -1043,7 +1196,7 @@ foreach ($cartProducts as $cartProduct) {
                         </div>
                         <div class="d-flex justify-content-between mb-2">
                             <span class="text-secondary">Discount</span>
-                            <span class="fw-semibold">RM 0.00</span>
+                            <span class="fw-semibold" id="cart-discount">RM 0.00</span>
                         </div>
                         <div class="d-flex justify-content-between mb-3">
                             <span class="text-secondary">Tax</span>
@@ -1051,18 +1204,20 @@ foreach ($cartProducts as $cartProduct) {
                         </div>
                         <div class="d-flex justify-content-between align-items-center border-top pt-3 mb-3">
                             <span class="fw-bold">Total</span>
-                            <span class="cart-total">RM <?php echo number_format($cartSubtotalCents / 100, 2); ?></span>
+                            <span class="cart-total" id="cart-total">RM <?php echo number_format($cartSubtotalCents / 100, 2); ?></span>
                         </div>
-                        <small class="d-block text-secondary mb-3">Discount and tax are not configured.</small>
+                        <small class="d-block text-secondary mb-3">Tax is not configured.</small>
 
                         <div class="row g-2">
                             <div class="col-5">
-                                <form action="index.php" method="POST" onsubmit="return confirm('Clear this order?');">
+                                <form action="index.php" method="POST">
                                     <input type="hidden" name="csrf_token" value="<?php echo escapeOutput($_SESSION['ordering_csrf_token']); ?>">
                                     <input type="hidden" name="action" value="clear">
                                     <input type="hidden" name="return_search" value="<?php echo escapeOutput($search); ?>">
                                     <input type="hidden" name="return_category" value="<?php echo escapeOutput($category); ?>">
-                                    <button type="submit" class="btn btn-fish-secondary w-100" <?php echo empty($cart) ? 'disabled' : ''; ?>>
+                                    <button type="submit" class="btn btn-fish-secondary w-100"
+                                            onclick="return confirm('Clear this order?');"
+                                            <?php echo empty($cart) ? 'disabled' : ''; ?>>
                                         Clear Order
                                     </button>
                                 </form>
@@ -1070,6 +1225,16 @@ foreach ($cartProducts as $cartProduct) {
                             <div class="col-7">
                                 <form action="process_order.php" method="POST">
                                     <input type="hidden" name="csrf_token" value="<?php echo escapeOutput($_SESSION['ordering_csrf_token']); ?>">
+                                    <?php if ($selectedMember !== false && $maximumRedeemablePoints >= 100): ?>
+                                        <label for="redeem_points" class="form-label small fw-semibold mb-1">Redeem Loyalty Points</label>
+                                        <input id="redeem_points" class="form-control mb-1" type="number" name="redeem_points"
+                                               min="0" max="<?php echo $maximumRedeemablePoints; ?>" step="100" value="0">
+                                        <small class="d-block text-secondary mb-2">
+                                            100 points = RM 2.00 · Up to <?php echo number_format($maximumRedeemablePoints); ?> points
+                                        </small>
+                                    <?php elseif ($selectedMember !== false): ?>
+                                        <input type="hidden" name="redeem_points" value="0">
+                                    <?php endif; ?>
                                     <button
                                         type="submit"
                                         class="btn btn-fish-primary w-100"
@@ -1084,7 +1249,216 @@ foreach ($cartProducts as $cartProduct) {
                 </section>
             </aside>
         </div>
-    </main>
+        </div>
+        </main>
+        <div class="modal fade product-options-modal" id="product-options-modal" tabindex="-1"
+             aria-labelledby="product-options-title" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <div>
+                            <h2 class="modal-title fs-5" id="product-options-title"></h2>
+                            <p class="modal-subtitle small mb-0" id="product-options-subtitle"></p>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body" id="product-options-modal-body"></div>
+                </div>
+            </div>
+        </div>
+    </div>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        (function () {
+            function bindRedemptionCalculator() {
+                const pointsInput = document.getElementById('redeem_points');
+                const cartPanel = document.getElementById('shopping-cart');
+                if (!pointsInput || !cartPanel) return;
+
+                const discountOutput = document.getElementById('cart-discount');
+                const totalOutput = document.getElementById('cart-total');
+                const subtotalCents = Number(cartPanel.dataset.subtotalCents);
+
+                pointsInput.addEventListener('input', function () {
+                    const points = Number(pointsInput.value);
+                    const valid = Number.isInteger(points)
+                        && points >= 0
+                        && points % 100 === 0
+                        && points <= Number(pointsInput.max);
+                    const discountCents = valid ? points * 2 : 0;
+                    discountOutput.textContent = 'RM ' + (discountCents / 100).toFixed(2);
+                    totalOutput.textContent = 'RM ' + ((subtotalCents - discountCents) / 100).toFixed(2);
+                });
+            }
+
+            bindRedemptionCalculator();
+
+            const optionsModalElement = document.getElementById('product-options-modal');
+            const optionsModalBody = document.getElementById('product-options-modal-body');
+            const optionsModalTitle = document.getElementById('product-options-title');
+            const optionsModalSubtitle = document.getElementById('product-options-subtitle');
+            const optionsModal = bootstrap.Modal.getOrCreateInstance(optionsModalElement);
+
+            function showFeedback(message) {
+                const feedback = document.getElementById('ordering-feedback');
+                const alert = document.createElement('div');
+                alert.className = 'alert alert-danger';
+                alert.setAttribute('role', 'alert');
+                alert.textContent = message;
+                feedback.replaceChildren(alert);
+            }
+
+            function showProductOptions(responseDocument) {
+                const optionCard = responseDocument.querySelector('.option-card');
+                const sourceForm = optionCard ? optionCard.querySelector('form') : null;
+                if (!optionCard || !sourceForm) return false;
+
+                const title = optionCard.querySelector('h1');
+                const subtitle = optionCard.querySelector('p');
+                const errorMessage = optionCard.querySelector('.alert-danger');
+                const form = sourceForm.cloneNode(true);
+                const cancelLink = form.querySelector('a');
+
+                optionsModalTitle.textContent = title ? title.textContent.trim() : 'Product Options';
+                optionsModalSubtitle.textContent = subtitle ? subtitle.textContent.trim() : '';
+                optionsModalBody.replaceChildren();
+
+                if (errorMessage) {
+                    optionsModalBody.append(errorMessage.cloneNode(true));
+                }
+
+                if (cancelLink) {
+                    const cancelButton = document.createElement('button');
+                    cancelButton.type = 'button';
+                    cancelButton.className = cancelLink.className;
+                    cancelButton.setAttribute('data-bs-dismiss', 'modal');
+                    cancelButton.textContent = cancelLink.textContent.trim();
+                    cancelLink.replaceWith(cancelButton);
+                }
+
+                form.classList.add('product-options-form');
+                optionsModalBody.append(form);
+                optionsModal.show();
+                return true;
+            }
+
+            function updateOrderingPage(responseDocument) {
+                const updatedCart = responseDocument.getElementById('shopping-cart');
+                const currentCart = document.getElementById('shopping-cart');
+                const updatedFeedback = responseDocument.getElementById('ordering-feedback');
+                const currentFeedback = document.getElementById('ordering-feedback');
+                if (!updatedCart || !currentCart || !updatedFeedback || !currentFeedback) return false;
+
+                currentCart.replaceWith(updatedCart);
+                currentFeedback.replaceWith(updatedFeedback);
+                bindRedemptionCalculator();
+                return true;
+            }
+
+            async function submitOrderingForm(form) {
+                const actionUrl = form.getAttribute('action') || window.location.href;
+                const response = await fetch(actionUrl, {
+                    method: 'POST',
+                    body: new FormData(form),
+                    credentials: 'same-origin',
+                    headers: {
+                        'X-Requested-With': 'XMLHttpRequest'
+                    }
+                });
+                const responseHtml = await response.text();
+                const responseDocument = new DOMParser().parseFromString(responseHtml, 'text/html');
+
+                if (showProductOptions(responseDocument)) return 'options';
+                if (updateOrderingPage(responseDocument)) return 'updated';
+
+                const serverMessage = responseDocument.querySelector('.alert');
+                throw new Error(serverMessage
+                    ? serverMessage.textContent.trim()
+                    : 'Could not update the order. Please try again.');
+            }
+
+            function setBusy(form, busy) {
+                form.dataset.submitting = busy ? 'true' : 'false';
+                form.classList.toggle('is-submitting', busy);
+                const button = form.querySelector('button[type="submit"]');
+                if (button) {
+                    button.disabled = busy;
+                    if (busy) {
+                        button.setAttribute('aria-busy', 'true');
+                    } else {
+                        button.removeAttribute('aria-busy');
+                    }
+                }
+            }
+
+            document.querySelectorAll('.product-select-form').forEach(function (form) {
+                form.addEventListener('submit', async function (event) {
+                    event.preventDefault();
+                    if (form.dataset.submitting === 'true') return;
+
+                    setBusy(form, true);
+                    try {
+                        await submitOrderingForm(form);
+                    } catch (error) {
+                        showFeedback(error instanceof Error
+                            ? error.message
+                            : 'Could not update the order. Please try again.');
+                    } finally {
+                        setBusy(form, false);
+                    }
+                });
+            });
+
+            optionsModalBody.addEventListener('submit', async function (event) {
+                const form = event.target.closest('form');
+                if (!form) return;
+                event.preventDefault();
+                if (form.dataset.submitting === 'true') return;
+
+                setBusy(form, true);
+                try {
+                    const result = await submitOrderingForm(form);
+                    if (result === 'updated') optionsModal.hide();
+                } catch (error) {
+                    showFeedback(error instanceof Error
+                        ? error.message
+                        : 'Could not update the order. Please try again.');
+                } finally {
+                    setBusy(form, false);
+                }
+            });
+
+            document.addEventListener('submit', async function (event) {
+                const form = event.target;
+                if (!(form instanceof HTMLFormElement)) return;
+
+                const actionInput = form.querySelector('input[name="action"]');
+                const action = actionInput ? actionInput.value : '';
+                if (!['clear', 'update', 'remove'].includes(action)) return;
+
+                event.preventDefault();
+                if (form.dataset.submitting === 'true') return;
+
+                const button = form.querySelector('button[type="submit"]');
+                const buttonLabel = button ? button.textContent : '';
+                const isClearAction = action === 'clear';
+                setBusy(form, true);
+                if (isClearAction && button) button.textContent = 'Clearing...';
+
+                try {
+                    await submitOrderingForm(form);
+                } catch (error) {
+                    showFeedback(error instanceof Error
+                        ? error.message
+                        : isClearAction
+                            ? 'Could not clear the order. Please try again.'
+                            : 'Could not update the order. Please try again.');
+                } finally {
+                    setBusy(form, false);
+                    if (isClearAction && button) button.textContent = buttonLabel;
+                }
+            });
+        })();
+    </script>
 </body>
 </html>

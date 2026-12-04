@@ -13,7 +13,7 @@ if (is_int($userId) && $userId > 0) {
     $user = $statement->fetch();
 
     if ($user !== false && $user['status'] === 'active') {
-        header('Location: ' . dashboard_path_for_role($user['role']));
+        header('Location: ' . dashboard_path());
         exit;
     }
 

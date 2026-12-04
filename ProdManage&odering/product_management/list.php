@@ -1,5 +1,8 @@
 <?php
-require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../includes/bootstrap.php';
+require_role($pdo, 'admin');
+$user = $currentUser;
+$activeModule = 'products';
 
 function escapeOutput(string $value): string
 {
@@ -37,6 +40,8 @@ $sql .= " ORDER BY product_name ASC";
 $statement = $pdo->prepare($sql);
 $statement->execute($parameters);
 $products = $statement->fetchAll();
+$filtersOpen = $category !== '' || $status !== '';
+$clearFiltersUrl = 'list.php' . ($search !== '' ? '?' . http_build_query(['search' => $search]) : '');
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -391,18 +396,12 @@ $products = $statement->fetchAll();
         }
     </style>
     <link href="../assets/css/golden-fish-brand.css" rel="stylesheet">
+    <link rel="stylesheet" href="<?php echo escape(project_url('theme.css') . '?v=4'); ?>">
 </head>
 <body>
-    <header class="topbar d-flex align-items-center">
-        <div class="container-fluid px-4 px-lg-5 d-flex align-items-center justify-content-between">
-            <div class="d-flex align-items-center gap-3">
-                <img src="../assets/brand/golden-fish-logo.png" alt="Golden Fish" class="brand-logo">
-                <div class="brand-name">F&amp;B POS</div>
-            </div>
-        </div>
-    </header>
-
-    <main class="container page-shell py-4 py-lg-5">
+    <div class="home-app">
+        <?php require __DIR__ . '/../../Golden Fish POS system/includes/app_sidebar.php'; ?>
+        <main class="home-main product-main">
         <?php if (($_GET['deleted'] ?? '') === '1'): ?>
             <div class="alert alert-success d-flex align-items-center gap-2" role="alert">
                 <i class="bi bi-check-circle-fill"></i>
@@ -410,23 +409,22 @@ $products = $statement->fetchAll();
             </div>
         <?php endif; ?>
 
-        <div class="d-flex flex-column flex-sm-row align-items-sm-end justify-content-between gap-3 mb-4">
+        <header class="home-header">
             <div>
-                <h1 class="page-title mb-1">Product Management</h1>
-                <p class="page-subtitle mb-0">Manage products available in the Golden Fish menu.</p>
+                <h1>Product Management</h1>
+                <p class="note mb-0">Manage products available in the Golden Fish menu.</p>
             </div>
-
-            <div class="header-actions">
+            <div class="header-actions d-flex align-items-center gap-2">
                 <a href="add.php" class="btn btn-fish-primary px-4 d-inline-flex align-items-center justify-content-center gap-2">
                     <i class="bi bi-plus-lg"></i>
                     Add Product
                 </a>
             </div>
-        </div>
+        </header>
 
         <form action="list.php" method="GET" class="filter-card mb-4">
             <div class="row g-2 align-items-center">
-                <div class="col-lg-6">
+                <div class="col-lg-10">
                     <div class="search-wrap">
                         <i class="bi bi-search"></i>
                         <input
@@ -437,31 +435,15 @@ $products = $statement->fetchAll();
                             placeholder="Search Product"
                         >
                     </div>
+                    <input type="hidden" name="category" value="<?php echo escapeOutput($category); ?>">
+                    <input type="hidden" name="status" value="<?php echo escapeOutput($status); ?>">
                 </div>
-
-                <div class="col-sm-6 col-lg-3">
-                    <select class="form-select" name="category" aria-label="Category filter">
-                        <option value="">All Categories</option>
-                        <?php foreach (['Milk Tea', 'Waffle', 'Popcorn', 'Other'] as $categoryOption): ?>
-                            <option value="<?php echo escapeOutput($categoryOption); ?>" <?php echo $category === $categoryOption ? 'selected' : ''; ?>>
-                                <?php echo escapeOutput($categoryOption); ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-
-                <div class="col-sm-6 col-lg-2">
-                    <select class="form-select" name="status" aria-label="Status filter">
-                        <option value="">All Statuses</option>
-                        <option value="Available" <?php echo $status === 'Available' ? 'selected' : ''; ?>>Available</option>
-                        <option value="Unavailable" <?php echo $status === 'Unavailable' ? 'selected' : ''; ?>>Unavailable</option>
-                    </select>
-                </div>
-
-                <div class="col-lg-1">
-                    <button type="submit" class="btn btn-fish-secondary w-100" title="Apply filters">
+                <div class="col-lg-2">
+                    <button type="button" class="btn alt product-filter-toggle w-100" id="product-filter-toggle"
+                            aria-expanded="<?php echo $filtersOpen ? 'true' : 'false'; ?>"
+                            aria-controls="product-filter-panel">
                         <i class="bi bi-sliders"></i>
-                        <span class="d-lg-none ms-1">Filter</span>
+                        <span class="ms-1">Filters</span>
                     </button>
                 </div>
             </div>
@@ -543,9 +525,86 @@ $products = $statement->fetchAll();
                 <?php endforeach; ?>
             </div>
         <?php endif; ?>
-    </main>
+        </main>
+
+        <button class="product-filter-backdrop<?php echo $filtersOpen ? ' is-open' : ''; ?>" id="product-filter-backdrop"
+                type="button" aria-label="Close product filters" tabindex="-1"></button>
+        <aside class="product-filter-panel<?php echo $filtersOpen ? ' is-open' : ''; ?>" id="product-filter-panel"
+               aria-label="Product filters" aria-hidden="<?php echo $filtersOpen ? 'false' : 'true'; ?>">
+            <div class="product-filter-heading">
+                <div>
+                    <h2>Product Filters</h2>
+                    <p class="note">Narrow products by category and availability.</p>
+                </div>
+                <button class="btn ghost product-filter-close" id="product-filter-close" type="button" aria-label="Close filters">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </div>
+            <form action="list.php" method="GET">
+                <input type="hidden" name="search" value="<?php echo escapeOutput($search); ?>">
+                <label class="f" for="filter-category">Category</label>
+                <select class="form-select" id="filter-category" name="category">
+                    <option value="">All Categories</option>
+                    <?php foreach (['Milk Tea', 'Waffle', 'Popcorn', 'Other'] as $categoryOption): ?>
+                        <option value="<?php echo escapeOutput($categoryOption); ?>" <?php echo $category === $categoryOption ? 'selected' : ''; ?>>
+                            <?php echo escapeOutput($categoryOption); ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+                <label class="f" for="filter-status">Availability</label>
+                <select class="form-select" id="filter-status" name="status">
+                    <option value="">All Statuses</option>
+                    <option value="Available" <?php echo $status === 'Available' ? 'selected' : ''; ?>>Available</option>
+                    <option value="Unavailable" <?php echo $status === 'Unavailable' ? 'selected' : ''; ?>>Unavailable</option>
+                </select>
+                <button class="btn w-100 mt-4" type="submit">Apply Filters</button>
+                <a class="btn ghost w-100 mt-2 product-filter-reset" href="<?php echo escapeOutput($clearFiltersUrl); ?>">Clear Filters</a>
+            </form>
+        </aside>
+    </div>
 
     <script>
+        const filterToggle = document.getElementById('product-filter-toggle');
+        const filterPanel = document.getElementById('product-filter-panel');
+        const filterBackdrop = document.getElementById('product-filter-backdrop');
+        const filterClose = document.getElementById('product-filter-close');
+
+        function setProductFilterOpen(isOpen) {
+            filterPanel.classList.toggle('is-open', isOpen);
+            filterBackdrop.classList.toggle('is-open', isOpen);
+            filterPanel.setAttribute('aria-hidden', String(!isOpen));
+            filterToggle.setAttribute('aria-expanded', String(isOpen));
+            if (isOpen) {
+                window.requestAnimationFrame(function () {
+                    document.getElementById('filter-category').focus();
+                });
+            } else {
+                filterToggle.focus();
+            }
+        }
+
+        filterToggle.addEventListener('click', function () {
+            setProductFilterOpen(filterToggle.getAttribute('aria-expanded') !== 'true');
+        });
+        filterClose.addEventListener('click', function () {
+            setProductFilterOpen(false);
+        });
+        filterBackdrop.addEventListener('click', function () {
+            setProductFilterOpen(false);
+        });
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && filterToggle.getAttribute('aria-expanded') === 'true') {
+                setProductFilterOpen(false);
+            }
+        });
+        if (filterToggle.getAttribute('aria-expanded') === 'true') {
+            window.requestAnimationFrame(function () {
+                document.getElementById('filter-category').focus();
+            });
+        }
+
+        const csrfToken = <?php echo json_encode(csrf_token(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+
         function createQuickEditor(element) {
             if (element.querySelector('input')) {
                 return;
@@ -627,6 +686,7 @@ $products = $statement->fetchAll();
 
                 try {
                     const formData = new FormData();
+                    formData.append('csrf_token', csrfToken);
                     formData.append('product_id', productId);
                     formData.append('field', field);
                     formData.append('value', value);

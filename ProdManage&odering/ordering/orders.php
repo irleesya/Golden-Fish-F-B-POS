@@ -1,6 +1,9 @@
 <?php
-session_start();
-require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../includes/bootstrap.php';
+require_once __DIR__ . '/../../Golden Fish POS system/includes/inventory_ledger.php';
+
+$user = $currentUser;
+$activeModule = 'orders';
 
 function escapeOutput(string $value): string
 {
@@ -39,6 +42,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!in_array($action, ['void_item', 'void_order'], true)) {
         returnToOrders('Invalid order action.');
     }
+    if ($currentUser['role'] !== 'admin') {
+        http_response_code(403);
+        exit('Administrator access is required to void orders.');
+    }
     if ($reason === '' || strlen($reason) > 500) {
         returnToOrders('Please enter a void reason of 500 characters or fewer.');
     }
@@ -46,7 +53,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         $pdo->beginTransaction();
         $orderStatement = $pdo->prepare(
-            'SELECT order_id, order_status FROM orders WHERE order_id = ? FOR UPDATE'
+            'SELECT order_id, member_id, loyalty_points_earned, loyalty_points_redeemed,
+                    order_status
+             FROM orders
+             WHERE order_id = ?
+             FOR UPDATE'
         );
         $orderStatement->execute([$orderId]);
         $order = $orderStatement->fetch();
@@ -89,16 +100,50 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $revisedTotal = number_format((float) $totalStatement->fetchColumn(), 2, '.', '');
             $updateTotalStatement = $pdo->prepare(
                 "UPDATE orders
-                 SET subtotal = ?, total_amount = ?
+                 SET subtotal = ?, discount_amount = 0.00, total_amount = ?,
+                     loyalty_points_redeemed = 0
                  WHERE order_id = ? AND order_status = 'Pending'"
             );
             $updateTotalStatement->execute([$revisedTotal, $revisedTotal, $orderId]);
             $pdo->commit();
-            returnToOrders('Order item voided. The pending order total has been updated.', 'success');
+            $pointsMessage = (int) $order['loyalty_points_redeemed'] > 0
+                ? ' Reserved loyalty points were released; add the items to a new order to redeem again.'
+                : '';
+            returnToOrders(
+                'Order item voided. The pending order total has been updated.' . $pointsMessage,
+                'success'
+            );
         }
 
         if (!in_array($order['order_status'], ['Pending', 'Paid'], true)) {
             throw new RuntimeException('This order has already been voided.');
+        }
+        if ($order['order_status'] === 'Paid' && $order['member_id'] !== null) {
+            $memberLockStatement = $pdo->prepare('SELECT id FROM members WHERE id = ? FOR UPDATE');
+            $memberLockStatement->execute([(int) $order['member_id']]);
+            if ($memberLockStatement->fetchColumn()) {
+                $reversalPoints = (int) $order['loyalty_points_redeemed']
+                    - (int) $order['loyalty_points_earned'];
+                if ($reversalPoints !== 0) {
+                    $reversalStatement = $pdo->prepare(
+                        "INSERT INTO loyalty_transactions
+                            (member_id, order_id, points_changed, transaction_type)
+                         VALUES (?, ?, ?, 'Reversed')"
+                    );
+                    $reversalStatement->execute([
+                        (int) $order['member_id'],
+                        $orderId,
+                        $reversalPoints,
+                    ]);
+                }
+            }
+        }
+        if ($order['order_status'] === 'Paid') {
+            restore_inventory_for_voided_order(
+                $pdo,
+                (int) $orderId,
+                (int) $currentUser['id']
+            );
         }
         $voidOrderStatement = $pdo->prepare(
             "UPDATE orders
@@ -110,11 +155,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($order['order_status'] === 'Paid') {
             returnToOrders(
-                'Paid order voided. Payment records are retained; process any refund outside this system.',
+                'Paid order voided. Loyalty points were reversed; payment records are retained and any refund must be handled separately.',
                 'warning'
             );
         }
-        returnToOrders('Pending order voided successfully.', 'success');
+        returnToOrders('Pending order voided successfully. Any reserved loyalty points have been released.', 'success');
     } catch (PDOException $error) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
@@ -130,8 +175,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $ordersStatement = $pdo->query(
-    'SELECT order_id, subtotal, total_amount, order_status, order_date, void_reason, voided_at
-     FROM orders
+    'SELECT o.order_id, o.subtotal, o.discount_amount, o.total_amount,
+            o.loyalty_points_earned, o.loyalty_points_redeemed,
+            o.order_status, o.order_date,
+            o.void_reason, o.voided_at, u.full_name AS staff_name,
+            m.full_name AS member_name, m.phone_number AS member_phone
+     FROM orders o
+     LEFT JOIN users u ON u.id = o.staff_user_id
+     LEFT JOIN members m ON m.id = o.member_id
      ORDER BY order_id DESC
      LIMIT 50'
 );
@@ -181,29 +232,23 @@ unset($_SESSION['ordering_flash']);
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Order Management | Golden Fish F&amp;B POS</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets/css/golden-fish-brand.css" rel="stylesheet">
-    <style>
-        body { min-height: 100vh; background: #fffdf7; }
-        .topbar { height: 72px; background: #fff; border-bottom: 1px solid var(--gold-fish-border); }
-        .order-card { border: 1px solid var(--gold-fish-border); border-radius: 16px; background: #fff; }
-        .order-item { border-top: 1px solid var(--gold-fish-border); }
-    </style>
+    <link rel="stylesheet" href="<?php echo escapeOutput(project_url('theme.css') . '?v=9'); ?>">
 </head>
 <body>
-    <header class="topbar d-flex align-items-center">
-        <div class="container d-flex align-items-center gap-3">
-            <img src="../assets/brand/golden-fish-logo.png" alt="Golden Fish" class="brand-logo">
-            <strong class="brand-name">F&amp;B POS</strong>
-        </div>
-    </header>
-    <main class="container py-4">
-        <div class="d-flex justify-content-between align-items-center gap-3 mb-4">
+    <?php if ($currentUser['role'] === 'staff'): ?>
+    <div class="staff-page">
+        <?php require __DIR__ . '/../../Golden Fish POS system/includes/staff_topbar.php'; ?>
+    <?php else: ?>
+    <div class="home-app">
+        <?php require __DIR__ . '/../../Golden Fish POS system/includes/app_sidebar.php'; ?>
+    <?php endif; ?>
+        <main class="home-main orders-main">
+        <header class="home-header">
             <div>
-                <h1 class="h3 fw-bold mb-1">Order Management</h1>
-                <p class="text-secondary mb-0">Review pending, paid and void orders.</p>
+                <h1>Order Management</h1>
+                <p class="note mb-0">Review pending, paid and void orders.</p>
             </div>
-            <a href="index.php" class="btn btn-fish-primary">New Order</a>
-        </div>
+        </header>
 
         <?php if ($flash): ?>
             <div class="alert alert-<?php echo escapeOutput((string) $flash['type']); ?>" role="alert">
@@ -228,11 +273,37 @@ unset($_SESSION['ordering_flash']);
                                     <h2 class="h5 fw-bold mb-0">Order #<?php echo (int) $order['order_id']; ?></h2>
                                     <span class="badge <?php echo $statusClass; ?>"><?php echo escapeOutput((string) $order['order_status']); ?></span>
                                 </div>
-                                <div class="small text-secondary mt-1"><?php echo escapeOutput((string) $order['order_date']); ?></div>
+                                <div class="small text-secondary mt-1">
+                                    <?php echo escapeOutput((string) $order['order_date']); ?>
+                                    · <?php echo $order['staff_name'] !== null ? 'Handled by ' . escapeOutput((string) $order['staff_name']) : 'Staff attribution unavailable'; ?>
+                                    <?php if ($order['member_phone'] !== null): ?>
+                                        · Member:
+                                        <?php if ($order['member_name'] !== null && trim((string) $order['member_name']) !== ''): ?>
+                                            <?php echo escapeOutput((string) $order['member_name']); ?> ·
+                                        <?php endif; ?>
+                                        <?php echo escapeOutput((string) $order['member_phone']); ?>
+                                    <?php endif; ?>
+                                </div>
                             </div>
                             <div class="text-end">
                                 <div class="small text-secondary">Order Total</div>
                                 <div class="fs-5 fw-bold">RM <?php echo number_format((float) $order['total_amount'], 2); ?></div>
+                                <?php if ((float) $order['discount_amount'] > 0): ?>
+                                    <div class="small text-secondary">
+                                        RM <?php echo number_format((float) $order['subtotal'], 2); ?> subtotal
+                                        · RM <?php echo number_format((float) $order['discount_amount'], 2); ?> loyalty discount
+                                    </div>
+                                <?php endif; ?>
+                                <?php if ($order['order_status'] === 'Paid' && (int) $order['loyalty_points_earned'] > 0): ?>
+                                    <div class="small text-success">
+                                        <?php echo number_format((int) $order['loyalty_points_earned']); ?> points earned
+                                    </div>
+                                <?php endif; ?>
+                                <?php if ((int) $order['loyalty_points_redeemed'] > 0): ?>
+                                    <div class="small text-secondary">
+                                        <?php echo number_format((int) $order['loyalty_points_redeemed']); ?> points redeemed
+                                    </div>
+                                <?php endif; ?>
                             </div>
                         </div>
 
@@ -259,7 +330,7 @@ unset($_SESSION['ordering_flash']);
                                     </div>
                                     <span class="text-nowrap">RM <?php echo number_format((float) $item['line_total'], 2); ?></span>
                                 </div>
-                                <?php if ($order['order_status'] === 'Pending' && $item['item_status'] === 'Active'): ?>
+                                <?php if ($currentUser['role'] === 'admin' && $order['order_status'] === 'Pending' && $item['item_status'] === 'Active'): ?>
                                     <form method="POST" class="row g-2 align-items-end mt-2">
                                         <input type="hidden" name="csrf_token" value="<?php echo escapeOutput($_SESSION['ordering_csrf_token']); ?>">
                                         <input type="hidden" name="action" value="void_item">
@@ -307,15 +378,17 @@ unset($_SESSION['ordering_flash']);
                                 <?php if ($order['order_status'] === 'Pending' && (float) $order['total_amount'] > 0): ?>
                                     <a class="btn btn-fish-primary" href="payment.php?order_id=<?php echo (int) $order['order_id']; ?>">Proceed to Payment</a>
                                 <?php endif; ?>
-                                <form method="POST" class="d-flex flex-wrap gap-2 ms-auto">
-                                    <input type="hidden" name="csrf_token" value="<?php echo escapeOutput($_SESSION['ordering_csrf_token']); ?>">
-                                    <input type="hidden" name="action" value="void_order">
-                                    <input type="hidden" name="order_id" value="<?php echo (int) $order['order_id']; ?>">
-                                    <input class="form-control" name="void_reason" maxlength="500" required placeholder="Reason for voiding this order">
-                                    <button class="btn btn-fish-danger" type="submit">Void Order</button>
-                                </form>
+                                <?php if ($currentUser['role'] === 'admin'): ?>
+                                    <form method="POST" class="d-flex flex-wrap gap-2 ms-auto">
+                                        <input type="hidden" name="csrf_token" value="<?php echo escapeOutput($_SESSION['ordering_csrf_token']); ?>">
+                                        <input type="hidden" name="action" value="void_order">
+                                        <input type="hidden" name="order_id" value="<?php echo (int) $order['order_id']; ?>">
+                                        <input class="form-control" name="void_reason" maxlength="500" required placeholder="Reason for voiding this order">
+                                        <button class="btn btn-fish-danger" type="submit">Void Order</button>
+                                    </form>
+                                <?php endif; ?>
                             </div>
-                            <?php if ($order['order_status'] === 'Paid'): ?>
+                            <?php if ($currentUser['role'] === 'admin' && $order['order_status'] === 'Paid'): ?>
                                 <div class="small text-secondary text-end mt-2">
                                     Voiding a paid order does not process a refund. Any refund must be handled outside this system.
                                 </div>
@@ -325,6 +398,7 @@ unset($_SESSION['ordering_flash']);
                 <?php endforeach; ?>
             </div>
         <?php endif; ?>
-    </main>
+        </main>
+    </div>
 </body>
 </html>

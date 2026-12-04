@@ -12,6 +12,13 @@ function app_url(string $path): string
     return APP_BASE_URL . '/' . ltrim($path, '/');
 }
 
+function project_url(string $path): string
+{
+    $segments = array_filter(explode('/', trim($path, '/')), 'strlen');
+
+    return rtrim(APP_PROJECT_BASE_URL, '/') . '/' . implode('/', array_map('rawurlencode', $segments));
+}
+
 function csrf_token(): string
 {
     if (!isset($_SESSION['csrf_token'])) {
@@ -30,11 +37,16 @@ function csrf_token_is_valid(): bool
         && hash_equals($_SESSION['csrf_token'], $submittedToken);
 }
 
-function dashboard_path_for_role(string $role): string
+function is_integrity_constraint_violation(PDOException $exception): bool
 {
-    return $role === 'admin'
-        ? app_url('admin/dashboard.php')
-        : app_url('staff/dashboard.php');
+    $sqlState = $exception->errorInfo[0] ?? null;
+
+    return $sqlState === '23000' || (string) $exception->getCode() === '23000';
+}
+
+function dashboard_path(): string
+{
+    return project_url('index.php');
 }
 
 function require_role(PDO $pdo, string $requiredRole): array
@@ -42,7 +54,7 @@ function require_role(PDO $pdo, string $requiredRole): array
     $user = require_authenticated_user($pdo);
 
     if ($user['role'] !== $requiredRole) {
-        header('Location: ' . dashboard_path_for_role($user['role']));
+        header('Location: ' . dashboard_path());
         exit;
     }
 

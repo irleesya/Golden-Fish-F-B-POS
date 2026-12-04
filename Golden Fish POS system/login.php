@@ -41,7 +41,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['role'] = $user['role'];
             $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 
-            header('Location: ' . dashboard_path_for_role($user['role']));
+            $landingPath = $user['role'] === 'staff'
+                ? project_url('ProdManage&odering/ordering/index.php')
+                : dashboard_path();
+            header('Location: ' . $landingPath);
             exit;
         }
 

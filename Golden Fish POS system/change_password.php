@@ -58,61 +58,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$dashboardUrl = dashboard_path_for_role($user['role']);
+$activeModule = 'password';
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?php echo escape($pageTitle); ?> | Golden Fish POS System</title>
-    <link rel="stylesheet" href="<?php echo escape(app_url('assets/css/style.css')); ?>">
+    <link rel="stylesheet" href="<?php echo escape(project_url('theme.css') . '?v=2'); ?>">
 </head>
 <body>
-    <div class="app-shell">
-        <aside class="sidebar">
-            <a class="brand" href="<?php echo escape(app_url('')); ?>">Golden Fish <span>POS System</span></a>
-            <p class="nav-label">MY MODULES</p>
-            <nav aria-label="<?php echo escape(ucfirst($user['role'])); ?> navigation">
-                <a class="nav-link" href="<?php echo escape($dashboardUrl); ?>">Dashboard</a>
-                <?php if ($user['role'] === 'admin'): ?>
-                    <a class="nav-link" href="<?php echo escape(app_url('admin/staff.php')); ?>">Staff Accounts</a>
-                <?php endif; ?>
-                <a class="nav-link active" href="<?php echo escape(app_url('change_password.php')); ?>">Change Password</a>
-            </nav>
-            <form class="logout-form" method="post" action="<?php echo escape(app_url('logout.php')); ?>">
-                <input type="hidden" name="csrf_token" value="<?php echo escape(csrf_token()); ?>">
-                <button class="nav-link logout-button" type="submit">Sign out</button>
-            </form>
-        </aside>
-        <main class="main-content">
-            <header class="page-header">
+    <div class="home-app">
+        <?php require __DIR__ . '/includes/app_sidebar.php'; ?>
+        <main class="home-main">
+            <header class="home-header">
                 <div>
-                    <p class="eyebrow"><?php echo escape(ucfirst($user['role'])); ?></p>
                     <h1><?php echo escape($pageTitle); ?></h1>
+                    <p class="note mb-0">Update your account password securely</p>
                 </div>
-                <p class="user-greeting">Hello, <?php echo escape($user['full_name']); ?></p>
+                <div class="home-user"><?php echo escape(ucfirst($user['role'])); ?> · <?php echo escape($user['full_name']); ?></div>
             </header>
-            <section class="panel narrow-panel">
+
+            <section class="box password-box">
                 <?php if ($successMessage !== ''): ?>
-                    <div class="alert alert-success"><?php echo escape($successMessage); ?></div>
+                    <div class="app-message" role="status"><?php echo escape($successMessage); ?></div>
                 <?php endif; ?>
                 <?php foreach ($errors as $error): ?>
-                    <div class="alert alert-error"><?php echo escape($error); ?></div>
+                    <div class="app-message error" role="alert"><?php echo escape($error); ?></div>
                 <?php endforeach; ?>
-                <p class="field-help">Use a password between 12 and 72 bytes. Your current password is required to confirm this change.</p>
-                <form method="post" action="<?php echo escape(app_url('change_password.php')); ?>">
+                <p class="note">Use a password between 12 and 72 bytes. Your current password is required to confirm this change.</p>
+                <form class="password-form" method="post" action="<?php echo escape(app_url('change_password.php')); ?>">
                     <input type="hidden" name="csrf_token" value="<?php echo escape(csrf_token()); ?>">
-                    <label for="current_password">Current password</label>
-                    <input id="current_password" name="current_password" type="password"
+                    <label class="f" for="current_password">Current password</label>
+                    <input class="in" id="current_password" name="current_password" type="password"
                            autocomplete="current-password" required>
-                    <label for="new_password">New password</label>
-                    <input id="new_password" name="new_password" type="password" minlength="12" maxlength="72"
+                    <label class="f" for="new_password">New password</label>
+                    <input class="in" id="new_password" name="new_password" type="password" minlength="12" maxlength="72"
                            autocomplete="new-password" required>
-                    <label for="password_confirmation">Confirm new password</label>
-                    <input id="password_confirmation" name="password_confirmation" type="password"
+                    <label class="f" for="password_confirmation">Confirm new password</label>
+                    <input class="in" id="password_confirmation" name="password_confirmation" type="password"
                            minlength="12" maxlength="72" autocomplete="new-password" required>
-                    <button class="button button-primary" type="submit">Change Password</button>
+                    <button class="btn" type="submit">Change Password</button>
                 </form>
             </section>
         </main>

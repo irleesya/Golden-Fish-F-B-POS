@@ -1,5 +1,8 @@
 <?php
-require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../includes/bootstrap.php';
+require_role($pdo, 'admin');
+$user = $currentUser;
+$activeModule = 'products';
 require_once __DIR__ . '/product_options_helper.php';
 
 $errors = [];
@@ -35,6 +38,10 @@ $existingImagePath = $product['image_path'] ?? null;
 $optionGroupsForForm = $product ? loadProductOptionGroups($pdo, (int) $productId) : [];
 
 if ($product && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!csrf_token_is_valid()) {
+        $errors[] = 'Your form session expired. Refresh the page and try again.';
+    }
+
     $productName = trim($_POST['product_name'] ?? '');
     $category = trim($_POST['category'] ?? '');
     $price = trim($_POST['price'] ?? '');
@@ -495,29 +502,22 @@ $previewImagePath = $existingImagePath ? '../' . $existingImagePath : '';
         }
     </style>
     <link href="../assets/css/golden-fish-brand.css" rel="stylesheet">
+    <link rel="stylesheet" href="<?php echo escape(project_url('theme.css') . '?v=4'); ?>">
 </head>
 <body>
-    <header class="topbar d-flex align-items-center">
-        <div class="container-fluid px-4 px-lg-5 d-flex align-items-center justify-content-between">
-            <div class="d-flex align-items-center gap-3">
-                <img src="../assets/brand/golden-fish-logo.png" alt="Golden Fish" class="brand-logo">
-                <div class="brand-name">F&amp;B POS</div>
-            </div>
-        </div>
-    </header>
-
-    <main class="container page-shell py-4 py-lg-5">
-        <a href="list.php" class="back-link d-inline-flex align-items-center gap-2 mb-3">
-            <i class="bi bi-arrow-left"></i>
-            Back to Product Management
-        </a>
-
-        <div class="d-flex align-items-end justify-content-between mb-4">
+    <div class="home-app">
+        <?php require __DIR__ . '/../../Golden Fish POS system/includes/app_sidebar.php'; ?>
+        <main class="home-main product-main">
+        <header class="home-header">
             <div>
-                <h1 class="page-title mb-1">Edit Product</h1>
-                <p class="page-subtitle mb-0">Update this product in the Golden Fish menu.</p>
+                <h1>Edit Product</h1>
+                <p class="note mb-0">Update this product in the Golden Fish menu.</p>
             </div>
-        </div>
+            <a href="list.php" class="btn alt d-inline-flex align-items-center justify-content-center gap-2">
+                <i class="bi bi-arrow-left"></i>
+                Back to Products
+            </a>
+        </header>
 
         <?php if (!empty($successMessage)): ?>
             <div class="alert alert-success d-flex align-items-center gap-2" role="alert">
@@ -538,6 +538,7 @@ $previewImagePath = $existingImagePath ? '../' . $existingImagePath : '';
 
         <?php if ($product): ?>
             <form action="edit.php?product_id=<?php echo (int) $productId; ?>" method="POST" enctype="multipart/form-data">
+                <input type="hidden" name="csrf_token" value="<?php echo escapeOutput(csrf_token()); ?>">
                 <div class="product-card">
                     <div class="row g-0">
                         <div class="col-lg-7">
@@ -681,7 +682,8 @@ $previewImagePath = $existingImagePath ? '../' . $existingImagePath : '';
                 </div>
             </form>
         <?php endif; ?>
-    </main>
+        </main>
+    </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script>

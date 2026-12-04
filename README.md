@@ -1,15 +1,16 @@
-# 🐟 Golden Fish F&B Portal (POS & Branch Operations System)
+# 🐟 Golden Fish F&B POS System
 
-A lightweight, touch-friendly web Point of Sale (POS) and Branch Management portal designed for **JJ Golden Fish Food Supply Sdn Bhd** (Telipok Branch & Campus Kiosk). Built with pure HTML, CSS, and modular JavaScript for zero-config static deployment on **Vercel**.
+A touch-friendly POS and branch operations system for JJ Golden Fish Food Supply Sdn Bhd. The integrated PHP modules run on XAMPP with MySQL and share the `goldenfish_db` database.
 
 ---
 
 ## 📋 Overview & Objectives
 
-This portal reduces daily operational friction across three key user groups:
-* **Kiosk & Branch Managers:** Real-time visibility into low-stock and expiring ingredients, automated wastage cost calculation, branch-level KPIs, employee sales leaderboards, and one-click CSV/PDF report exports.
-* **Service Staff & Cashiers:** Fast touch-optimized POS ordering with automatic recipe-based stock deduction, hold/resume order queue, and quick member phone lookup.
-* **Customers & Members:** Seamless loyalty point earning (`RM 1 = 1 point`) and instant point redemption (`100 points = RM 2.00 off`) at checkout.
+The repository combines several modules at different completion stages:
+* **Administrators:** Manage staff and products, review members and orders, and view database-backed paid sales and employee attribution.
+* **Service Staff & Cashiers:** Use the PHP ordering and payment workflow.
+* **Inventory and wastage:** Inventory items, stock batches, recipes and movements are stored in MySQL. Configured recipes are deducted at payment and restored when an authorized administrator voids a paid order.
+* **Member loyalty:** Registered members can earn and redeem points through the live ordering and payment workflow.
 
 ---
 
@@ -17,74 +18,51 @@ This portal reduces daily operational friction across three key user groups:
 
 ```text
 golden-fish-pos/
-├── index.html              # Application shell, sidebar navigation, view containers & modals
-├── css/
-│   └── theme.css           # Pure CSS design tokens, grid layouts, cards, tables & print styles
-└── js/
-    ├── config.js           # Constants, loyalty rules, menu recipes, staff records & formatters
-    ├── seed-data.js        # Initial demo data factories (inventory, wastage logs, members, orders)
-    ├── store.js            # Shared state, localStorage persistence & domain business logic
-    ├── views-pos.js        # Home overview, Menu POS cart, checkout, receipt & Orders queue
-    ├── views-branch.js     # Branch Inventory Monitor, restock modal & Stock Wastage Log
-    ├── views-analytics.js  # Sales & Employee Analytics chart, KPIs, exports & Staff directory
-    └── app.js              # Router/navigation, master render loop, login/reset & integration API
+├── index.php               # Authenticated live dashboard
+├── index.html              # Redirects to the live dashboard
+├── theme.css               # Shared browser UI theme
+├── app.js                  # Browser demo navigation and rendering
+├── views-analytics.js      # Routes analytics/performance screens to the live PHP report
+├── Golden Fish POS system/ # Au authentication, member and staff modules
+├── ProdManage&odering/     # Eddie product, ordering, payment and void modules
+├── config/database.php     # Shared MySQL connection
+└── database/schema.sql     # Canonical unified schema
 ```
 
 ---
 
 ## 🧩 Team Module Ownership & Integration
 
-The codebase is modularized so each developer can edit their assigned screens cleanly and integrate via `window.GoldenFishPOS`:
+The repository includes a live PHP/MySQL application and a separate browser demo. Most screens inside the browser demo still persist sample state in `localStorage`; use the PHP navigation for live business data.
 
 | Module Scope | Developer | Primary Files | Database Entities Covered |
 | :--- | :--- | :--- | :--- |
-| **Auth, Staff & Customer Loyalty** | Au | `js/app.js` (login/roles), `js/store.js` (loyalty helpers) | `Staff`, `Member`, `Customers`, `LoyaltyTransaction` |
-| **Product Catalog & POS Checkout** | Eddie | `js/views-pos.js`, `js/config.js` (`MENU_PRODUCTS`) | `Product`, `Orders`, `OrderItems` |
-| **Branch Inventory, Wastage & Analytics** | Irleesya | `js/views-branch.js`, `js/views-analytics.js` | `Inventory`, `WastageLog`, `SalesAnalyticsSummary`, `EmployeeSalesSummary` |
+| **Authentication, staff accounts & member registration** | Au | `Golden Fish POS system/` | `users`, `members` |
+| **Product management, ordering, payment & void** | Eddie | `ProdManage&odering/` | `products`, `orders`, `order_items`, `order_payments`, `orders.member_id`, option and loyalty tables |
+| **Inventory & wastage; sales analytics** | Irleesya | `Golden Fish POS system/inventory.php`, `Golden Fish POS system/admin/sales_analytics.php` | `inventory_items`, `inventory_batches`, `product_inventory_recipes`, `inventory_movements`, `orders`, `order_items`, `products`, `users` |
 
-### Integration Bridge (`window.GoldenFishPOS`)
-External modules or extensions can read state and trigger synchronized UI updates using the global API exposed in `js/app.js`:
-* `window.GoldenFishPOS.getState()` — Access current reactive state (`inventory`, `orders`, `wastageLog`, `members`, `role`).
-* `window.GoldenFishPOS.settlePaidOrder(order)` — Deducts recipe ingredients from `Inventory` and updates member `loyalty_points`.
-* `window.GoldenFishPOS.restockInventoryItem(id, qty, batch, expiry)` — Adds received stock and updates batch/expiry metadata.
-* `window.GoldenFishPOS.recordWastageEntry({ inventoryId, qty, type, reason, orderId })` — Deducts written-off stock and logs cost.
-* `window.GoldenFishPOS.refreshUI()` — Re-renders active views, updates alert badges, and persists state to `localStorage`.
+Live inventory starts empty by design. An administrator must enter actual stock and configure each product's recipe before that product will deduct stock when paid; products without a configured recipe remain sellable and are flagged on the dashboard and receipt. No sample inventory or recipes are inserted. Live analytics includes paid orders only, excludes void/pending orders, and reports historical orders without staff attribution separately.
 
 ---
 
-## 🚀 Getting Started Locally (VS Code)
+## 🚀 Getting Started Locally (XAMPP)
 
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/<your-username>/golden-fish-pos.git
-   cd golden-fish-pos
-   ```
-2. **Open in VS Code:**
-   ```bash
-   code .
-   ```
-3. **Run with a local static server:**
-   * Right-click `index.html` and select **Open with Live Server** (VS Code Live Server extension), or run:
-     ```bash
-     npx serve .
-     ```
-4. **Sign in to test roles:**
-   * **Manager (`Eddie Tang Yong Kong`):** Full access to POS, Inventory Restocking, Wastage Log, Sales Analytics, Staff Directory, and Order Cancellations.
-   * **Cashier (`Irleesya Erza`):** Access to Home, Menu POS, Orders Payment Collection, Inventory Monitoring, and Wastage Logging.
+1. Start Apache and MySQL in the XAMPP Control Panel.
+2. The PHP modules connect to the local `goldenfish_db` database through `config/database.php` (default XAMPP credentials: `root` with an empty password).
+3. Use `database/schema.sql` only to create a fresh, empty database. It defines structure only and does not create login accounts or import business records.
+4. For an existing database, back it up and apply `database/add_member_loyalty.sql` and `database/add_inventory_management.sql` once each, if their changes are not already present. The inventory migration creates the inventory tables only; it does not add stock or product recipes.
+5. Open `http://localhost/Golden-Fish-F-B-POS/` to reach the authenticated dashboard, or go to `http://localhost/Golden-Fish-F-B-POS/Golden%20Fish%20POS%20system/login.php` to sign in. Product administration, inventory configuration and order voiding are restricted to the `admin` role.
+6. After signing in, use the shared navigation for Ordering, Inventory, Member Registration and Sales Analytics. Configure real stock batches and product recipes before relying on automatic stock tracking.
+7. Do not re-run one-time migrations against a database where their tables or columns already exist.
 
 ---
 
-## ☁️ Deploying to Vercel (For Pitching)
+## 🗄️ Database
 
-1. Push your project folder (`index.html`, `css/`, and `js/`) to a **GitHub** repository.
-2. Log in to [Vercel](https://vercel.com) and click **Add New → Project**.
-3. Import your GitHub repository.
-4. Leave **Framework Preset** as `Other` (no build command or output directory override needed for static files) and click **Deploy**.
-5. **Demo Pitch Tip:** Before presenting, open **Settings → Reset demo** to restore clean baseline inventory levels, pending orders, and wastage logs.
+`database/schema.sql` is the canonical structure-only schema. Existing databases may need one-time migrations for authentication/member integration, order attribution, member links, loyalty and inventory; back up first and do not run a migration twice. The original `golden_fish_pos_db` database is retained locally as a rollback source.
 
----
+The application retains separate `members` and `customers` tables for compatibility. New orders can be linked to an active registered member through `orders.member_id`; the existing `loyalty_transactions` ledger now tracks member points. Pending orders reserve redeemed points, successful payment records redemption and earning once, and voiding a paid order reverses the order's net point effect. The policy is 1 point per whole RM 1 paid after discounts and 100 points for RM 2 off. A member can redeem only in 100-point increments, and a discount cannot reduce an order total to zero. Payment refunds remain outside this system; a paid-order void does not issue a refund.
 
-## 🗄️ Relational Schema Summary (3NF)
+For existing databases, back up first and apply `database/add_member_loyalty.sql` once. The migration adds the redeemed-points order field and member-linked ledger support; do not re-run it. Historical orders and legacy customer point records are not automatically assigned or converted.
 
-The application state mirrors an 11-table Third Normal Form (3NF) relational schema:
-`Staff` · `Member` · `Customers` · `LoyaltyTransaction` · `Product` · `Orders` · `OrderItems` · `Inventory` · `WastageLog` · `SalesAnalyticsSummary` · `EmployeeSalesSummary`
+The inventory migration is `database/add_inventory_management.sql`. It creates item and batch records, product recipes, and an auditable movement ledger without seeding business data. Record real opening stock as a stock batch; do not set stock by editing or deleting movement history. Sales deduct configured recipes using available, non-expired batches, and voided paid orders receive a reversal movement. A product without an active recipe does not deduct stock, and the dashboard indicates this configuration gap.

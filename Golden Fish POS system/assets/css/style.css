@@ -1,12 +1,12 @@
 :root {
     color-scheme: light;
-    --orange: #f47b20;
-    --orange-dark: #d9610b;
-    --text: #30343b;
-    --muted: #6b7280;
+    --orange: #a50f2a;
+    --orange-dark: #7f0d12;
+    --text: #1f1410;
+    --muted: #7a6556;
     --surface: #ffffff;
-    --page: #f5f6f8;
-    --border: #e5e7eb;
+    --page: #fcf5e4;
+    --border: #e6d5b8;
 }
 
 * {
@@ -15,9 +15,9 @@
 
 body {
     margin: 0;
-    background: var(--page);
+    background: linear-gradient(135deg, #fcf5e4, #f8e8b9);
     color: var(--text);
-    font-family: Arial, sans-serif;
+    font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 h1,
@@ -94,7 +94,7 @@ input {
 
 input:focus {
     border-color: var(--orange);
-    outline: 3px solid rgb(244 123 32 / 18%);
+    outline: 3px solid rgb(165 15 42 / 18%);
 }
 
 .button {
@@ -156,13 +156,14 @@ input:focus {
     flex: 0 0 250px;
     flex-direction: column;
     padding: 24px 16px;
-    background: #252a32;
-    color: #ffffff;
+    background: #fffaf0;
+    color: var(--text);
+    border-right: 1px solid var(--border);
 }
 
 .brand {
     margin: 0 8px 36px;
-    color: #ffffff;
+    color: var(--text);
     font-size: 1.15rem;
     font-weight: 700;
     line-height: 1.4;
@@ -171,13 +172,13 @@ input:focus {
 
 .brand span {
     display: block;
-    color: #f6a15f;
+    color: var(--orange-dark);
     font-size: 0.85rem;
 }
 
 .sidebar .nav-label {
     margin: 0 8px 10px;
-    color: #b7bec8;
+    color: var(--muted);
 }
 
 .nav-link {
@@ -188,7 +189,7 @@ input:focus {
     border: 0;
     border-radius: 6px;
     background: transparent;
-    color: #e8eaed;
+    color: var(--text);
     font: inherit;
     text-align: left;
     text-decoration: none;
@@ -196,8 +197,8 @@ input:focus {
 
 .nav-link.active,
 .nav-link:hover {
-    background: rgb(244 123 32 / 20%);
-    color: #ffffff;
+    background: #f3e4cc;
+    color: var(--orange-dark);
 }
 
 .logout-form {
@@ -274,12 +275,12 @@ input:focus {
 
 .button-secondary {
     border: 1px solid var(--border);
-    background: #ffffff;
+    background: #fffaf0;
     color: var(--text);
 }
 
 .button-secondary:hover {
-    background: #f3f4f6;
+    background: #f3e4cc;
 }
 
 .field-help {
@@ -327,8 +328,8 @@ td {
 }
 
 th {
-    background: #f9fafb;
-    color: #555d68;
+    background: #fff4dc;
+    color: var(--muted);
     font-size: 0.83rem;
 }
 

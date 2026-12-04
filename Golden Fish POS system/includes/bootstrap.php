@@ -24,6 +24,28 @@ $encodedSegments = array_map(
 );
 define('APP_BASE_URL', '/' . implode('/', $encodedSegments));
 
+$workspaceRoot = realpath($projectRoot . DIRECTORY_SEPARATOR . '..');
+if ($workspaceRoot === false) {
+    throw new RuntimeException('The workspace web path could not be determined.');
+}
+
+$workspaceRoot = rtrim(str_replace('\\', '/', $workspaceRoot), '/');
+$workspaceIsDocumentRoot = strtolower($workspaceRoot) === strtolower($documentRoot);
+if (!$workspaceIsDocumentRoot
+    && strtolower(substr($workspaceRoot, 0, strlen($documentRootPrefix))) !== $documentRootPrefix
+) {
+    throw new RuntimeException('The workspace folder must be inside the web document root.');
+}
+
+$relativeWorkspacePath = $workspaceIsDocumentRoot
+    ? ''
+    : substr($workspaceRoot, strlen($documentRoot));
+$encodedWorkspaceSegments = array_map(
+    'rawurlencode',
+    array_filter(explode('/', trim($relativeWorkspacePath, '/')), 'strlen')
+);
+define('APP_PROJECT_BASE_URL', $encodedWorkspaceSegments === [] ? '' : '/' . implode('/', $encodedWorkspaceSegments));
+
 $isHttps = isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
 
 if (session_status() !== PHP_SESSION_ACTIVE) {

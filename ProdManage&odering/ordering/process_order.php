@@ -1,6 +1,6 @@
 <?php
-session_start();
-require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../includes/bootstrap.php';
+require_staff_ordering();
 
 function returnToOrdering(string $message, string $type = 'danger'): void
 {
@@ -60,6 +60,27 @@ foreach ($cart as $cartKey => $cartEntry) {
 
 $productIds = array_values(array_unique($productIds));
 $placeholders = implode(',', array_fill(0, count($productIds), '?'));
+$redeemPointsValue = $_POST['redeem_points'] ?? '0';
+if (!is_string($redeemPointsValue)) {
+    returnToOrdering('Enter a valid number of loyalty points to redeem.');
+}
+$requestedRedeemPoints = filter_var(trim($redeemPointsValue), FILTER_VALIDATE_INT);
+if ($requestedRedeemPoints === false || $requestedRedeemPoints < 0) {
+    returnToOrdering('Enter a valid number of loyalty points to redeem.');
+}
+
+$selectedMemberId = null;
+if (isset($_SESSION['ordering_member_id'])) {
+    $memberId = filter_var($_SESSION['ordering_member_id'], FILTER_VALIDATE_INT);
+    if (!$memberId || $memberId < 1) {
+        unset($_SESSION['ordering_member_id']);
+        returnToOrdering('The selected member is invalid. Please select the member again.');
+    }
+    $selectedMemberId = (int) $memberId;
+}
+if ($requestedRedeemPoints > 0 && $selectedMemberId === null) {
+    returnToOrdering('Select a member before redeeming loyalty points.');
+}
 
 try {
     $pdo->beginTransaction();
@@ -204,14 +225,73 @@ try {
         throw new RuntimeException('The order total must be greater than zero.');
     }
 
+    $discountCents = 0;
+    if ($selectedMemberId !== null) {
+        $memberStatement = $pdo->prepare(
+            "SELECT id
+             FROM members
+             WHERE id = ? AND status = 'active'
+             FOR UPDATE"
+        );
+        $memberStatement->execute([$selectedMemberId]);
+        if (!$memberStatement->fetchColumn()) {
+            unset($_SESSION['ordering_member_id']);
+            throw new RuntimeException('The selected member is no longer active. Please select the member again.');
+        }
+
+        if ($requestedRedeemPoints > 0) {
+            if ($requestedRedeemPoints % 100 !== 0) {
+                throw new RuntimeException('Points can only be redeemed in 100-point increments.');
+            }
+
+            $balanceStatement = $pdo->prepare(
+                'SELECT COALESCE(SUM(points_changed), 0)
+                 FROM loyalty_transactions
+                 WHERE member_id = ?'
+            );
+            $balanceStatement->execute([$selectedMemberId]);
+            $pointBalance = (int) $balanceStatement->fetchColumn();
+
+            $reservedStatement = $pdo->prepare(
+                "SELECT COALESCE(SUM(loyalty_points_redeemed), 0)
+                 FROM orders
+                 WHERE member_id = ? AND order_status = 'Pending'"
+            );
+            $reservedStatement->execute([$selectedMemberId]);
+            $reservedPoints = (int) $reservedStatement->fetchColumn();
+            $availablePoints = max(0, $pointBalance - $reservedPoints);
+
+            if ($requestedRedeemPoints > $availablePoints) {
+                throw new RuntimeException('The member does not have enough available loyalty points.');
+            }
+
+            $maximumRedeemablePoints = intdiv(max(0, $subtotalCents - 1), 200) * 100;
+            if ($requestedRedeemPoints > $maximumRedeemablePoints) {
+                throw new RuntimeException('The order total is too low to redeem that many points.');
+            }
+            $discountCents = intdiv($requestedRedeemPoints, 100) * 200;
+        }
+    }
+
+    $totalCents = $subtotalCents - $discountCents;
     $subtotal = number_format($subtotalCents / 100, 2, '.', '');
+    $discountAmount = number_format($discountCents / 100, 2, '.', '');
+    $total = number_format($totalCents / 100, 2, '.', '');
     $orderStatement = $pdo->prepare(
         "INSERT INTO orders
-            (customer_id, subtotal, discount_amount, total_amount, loyalty_points_earned, order_status)
+            (customer_id, member_id, staff_user_id, subtotal, discount_amount, total_amount,
+             loyalty_points_earned, loyalty_points_redeemed, order_status)
          VALUES
-            (NULL, ?, 0.00, ?, 0, 'Pending')"
+            (NULL, ?, ?, ?, ?, ?, 0, ?, 'Pending')"
     );
-    $orderStatement->execute([$subtotal, $subtotal]);
+    $orderStatement->execute([
+        $selectedMemberId,
+        (int) $currentUser['id'],
+        $subtotal,
+        $discountAmount,
+        $total,
+        $requestedRedeemPoints,
+    ]);
     $orderId = (int) $pdo->lastInsertId();
 
     $itemStatement = $pdo->prepare(
@@ -247,6 +327,7 @@ try {
 
     $pdo->commit();
     $_SESSION['ordering_cart'] = [];
+    unset($_SESSION['ordering_member_id']);
     header('Location: payment.php?order_id=' . $orderId);
     exit;
 } catch (PDOException $error) {

@@ -1,7 +1,10 @@
 <?php
-session_start();
-require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../includes/bootstrap.php';
+require_staff_ordering();
 require_once __DIR__ . '/../product_management/product_options_helper.php';
+
+$user = $currentUser;
+$activeModule = 'ordering';
 
 function escapeOutput(string $value): string
 {
@@ -167,22 +170,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Choose Options | Golden Fish F&amp;B POS</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets/css/golden-fish-brand.css" rel="stylesheet">
+    <link href="../assets/css/golden-fish-brand.css?v=2" rel="stylesheet">
     <style>
-        body { min-height: 100vh; background: #fffdf7; }
-        .topbar { height: 72px; background: #fff; border-bottom: 1px solid var(--gold-fish-border); }
+        body { min-height: 100vh; }
         .option-card { max-width: 720px; margin: 36px auto; border: 1px solid var(--gold-fish-border); border-radius: 16px; background: #fff; }
         .option-group + .option-group { border-top: 1px solid var(--gold-fish-border); }
     </style>
+    <link rel="stylesheet" href="<?php echo escapeOutput(project_url('theme.css') . '?v=9'); ?>">
 </head>
 <body>
-    <header class="topbar d-flex align-items-center">
-        <div class="container d-flex align-items-center gap-3">
-            <img src="../assets/brand/golden-fish-logo.png" alt="Golden Fish" class="brand-logo">
-            <strong class="brand-name">F&amp;B POS</strong>
-        </div>
-    </header>
-    <main class="container px-3">
+    <div class="staff-page">
+        <?php require __DIR__ . '/../../Golden Fish POS system/includes/staff_topbar.php'; ?>
+        <main class="home-main ordering-main">
+        <div class="container px-3">
         <section class="option-card p-4 p-md-5">
             <a href="index.php<?php echo $returnSearch !== '' || $returnCategory !== '' ? '?' . http_build_query(array_filter(['search' => $returnSearch, 'category' => $returnCategory])) : ''; ?>" class="text-decoration-none text-secondary">&larr; Back to Order</a>
             <h1 class="h3 fw-bold mt-3 mb-1"><?php echo escapeOutput((string) $product['product_name']); ?></h1>
@@ -254,6 +254,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 </div>
             </form>
         </section>
-    </main>
+        </div>
+        </main>
+    </div>
 </body>
 </html>

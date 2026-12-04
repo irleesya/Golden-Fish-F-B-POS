@@ -118,3 +118,45 @@ body {
     background: rgba(245, 196, 0, .35);
     color: var(--gold-fish-dark);
 }
+
+.ordering-main {
+    --gold-fish-gold-dark: var(--brand-red);
+    --gold-fish-red: var(--brand-red);
+    --gold-fish-dark: var(--ink-primary);
+    --gold-fish-cream: var(--surface-ivory);
+    --gold-fish-border: var(--border-warm);
+    --gold-fish-muted: var(--ink-muted);
+}
+
+.ordering-main .btn-fish-primary {
+    border-color: var(--brand-red);
+    background: var(--brand-red);
+    color: #fff;
+}
+
+.ordering-main .btn-fish-primary:hover {
+    border-color: var(--brand-red-dark);
+    background: var(--brand-red-dark);
+    color: #fff;
+}
+
+.ordering-main .btn.btn-fish-secondary {
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid var(--border-warm);
+    border-radius: 10px;
+    background: #fff;
+    color: var(--ink-primary);
+}
+
+.ordering-main .btn.btn-fish-secondary:hover {
+    border-color: var(--brand-red);
+    background: var(--surface-ivory);
+    color: var(--brand-red);
+}
+
+.ordering-main .alert-success {
+    border-color: var(--status-ok-bg);
+    background: #f1f5df;
+    color: var(--status-ok-text);
+}

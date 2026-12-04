@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 require __DIR__ . '/includes/bootstrap.php';
 $user = require_authenticated_user($pdo);
+$activeModule = 'members';
 $pageTitle = 'Member Registration';
 $errors = [];
 $notice = '';
 $lookupNumber = '';
 $normalizedPhone = null;
 $existingMember = null;
-$showConsent = false;
 
 if (isset($_SESSION['member_notice']) && is_string($_SESSION['member_notice'])) {
     $notice = $_SESSION['member_notice'];
@@ -19,9 +19,19 @@ if (isset($_SESSION['member_notice']) && is_string($_SESSION['member_notice'])) 
 
 $findMemberByPhone = function (string $phoneNumber) use ($pdo): array|false {
     $statement = $pdo->prepare(
-        'SELECT id, phone_number, registered_at, registered_by
-         FROM members
-         WHERE phone_number = :phone_number
+        'SELECT m.id, m.phone_number, m.registered_at, m.registered_by,
+                COALESCE((
+                    SELECT SUM(lt.points_changed)
+                    FROM loyalty_transactions lt
+                    WHERE lt.member_id = m.id
+                ), 0) AS points_balance,
+                COALESCE((
+                    SELECT SUM(o.loyalty_points_redeemed)
+                    FROM orders o
+                    WHERE o.member_id = m.id AND o.order_status = \'Pending\'
+                ), 0) AS reserved_points
+         FROM members m
+         WHERE m.phone_number = :phone_number
          LIMIT 1'
     );
     $statement->execute(['phone_number' => $phoneNumber]);
@@ -36,7 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (!csrf_token_is_valid()) {
         $errors[] = 'Your form session expired. Refresh the page and try again.';
-    } elseif ($action !== 'lookup' && $action !== 'register') {
+    } elseif ($action !== 'register') {
         $errors[] = 'The requested action is invalid.';
     } else {
         $normalizedPhone = normalize_malaysian_mobile($lookupNumber);
@@ -48,45 +58,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($errors === [] && $normalizedPhone !== null) {
         $existingMember = $findMemberByPhone($normalizedPhone);
 
-        if ($action === 'lookup') {
-            if ($existingMember !== false) {
-                $notice = 'This customer is already a registered member.';
-            } else {
-                $showConsent = true;
-                $notice = 'This phone number is not registered. Confirm the customer\'s consent before registering.';
-            }
-        } elseif ($action === 'register') {
-            $consentInput = $_POST['customer_consent'] ?? '';
+        $consentInput = $_POST['customer_consent'] ?? '';
 
-            if ($existingMember !== false) {
-                $notice = 'This customer is already a registered member. Duplicate registration was prevented.';
-            } elseif (!is_string($consentInput) || $consentInput !== 'yes') {
-                $errors[] = 'Customer consent is required before registration.';
-            } else {
-                try {
-                    $insertStatement = $pdo->prepare(
-                        'INSERT INTO members (phone_number, registered_by)
-                         VALUES (:phone_number, :registered_by)'
-                    );
-                    $insertStatement->execute([
-                        'phone_number' => $normalizedPhone,
-                        'registered_by' => (int) $user['id'],
-                    ]);
-                    $memberId = (int) $pdo->lastInsertId();
+        if ($existingMember !== false) {
+            $notice = 'This customer is already a registered member. Duplicate registration was prevented.';
+        } elseif (!is_string($consentInput) || $consentInput !== 'yes') {
+            $errors[] = 'Customer consent is required before registration.';
+        } else {
+            try {
+                $insertStatement = $pdo->prepare(
+                    'INSERT INTO members (phone_number, registered_by)
+                     VALUES (:phone_number, :registered_by)'
+                );
+                $insertStatement->execute([
+                    'phone_number' => $normalizedPhone,
+                    'registered_by' => (int) $user['id'],
+                ]);
+                $memberId = (int) $pdo->lastInsertId();
 
-                    $_SESSION['member_notice'] =
-                        'Member registered successfully. Member ID: '
-                        . member_display_id($memberId);
-                    header('Location: ' . app_url('members.php'));
-                    exit;
-                } catch (PDOException $exception) {
-                    if ($exception->getCode() === '23000') {
-                        $existingMember = $findMemberByPhone($normalizedPhone);
-                        $notice = 'This customer is already a registered member. Duplicate registration was prevented.';
-                    } else {
-                        error_log('Member registration error: ' . $exception->getMessage());
-                        throw new RuntimeException('Member registration could not be completed.');
-                    }
+                $_SESSION['member_notice'] =
+                    'Member registered successfully. Member ID: '
+                    . member_display_id($memberId);
+                header('Location: ' . app_url('members.php') . '?register=1');
+                exit;
+            } catch (PDOException $exception) {
+                if (is_integrity_constraint_violation($exception)) {
+                    $existingMember = $findMemberByPhone($normalizedPhone);
+                    $notice = 'This customer is already a registered member. Duplicate registration was prevented.';
+                } else {
+                    error_log('Member registration error: ' . $exception->getMessage());
+                    throw new RuntimeException('Member registration could not be completed.');
                 }
             }
         }
@@ -107,11 +108,21 @@ if ($search !== '') {
 
     $normalizedSearch = normalize_malaysian_mobile($search);
     $searchStatement = $pdo->prepare(
-        'SELECT id, phone_number, registered_at, registered_by
-         FROM members
-         WHERE (:member_id_check IS NOT NULL AND id = :member_id)
-            OR (:phone_number_check IS NOT NULL AND phone_number = :phone_number)
-         ORDER BY registered_at DESC, id DESC
+        'SELECT m.id, m.phone_number, m.registered_at, m.registered_by,
+                COALESCE((
+                    SELECT SUM(lt.points_changed)
+                    FROM loyalty_transactions lt
+                    WHERE lt.member_id = m.id
+                ), 0) AS points_balance,
+                COALESCE((
+                    SELECT SUM(o.loyalty_points_redeemed)
+                    FROM orders o
+                    WHERE o.member_id = m.id AND o.order_status = \'Pending\'
+                ), 0) AS reserved_points
+         FROM members m
+         WHERE (:member_id_check IS NOT NULL AND m.id = :member_id)
+            OR (:phone_number_check IS NOT NULL AND m.phone_number = :phone_number)
+         ORDER BY m.registered_at DESC, m.id DESC
          LIMIT 100'
     );
     $searchStatement->execute([
@@ -122,106 +133,112 @@ if ($search !== '') {
     ]);
     $members = $searchStatement->fetchAll();
 }
+
+$registerSectionOpen = ($_GET['register'] ?? '') === '1'
+    || ($_SERVER['REQUEST_METHOD'] === 'POST'
+        && ($_POST['action'] ?? '') === 'register');
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?php echo escape($pageTitle); ?> | Golden Fish POS System</title>
-    <link rel="stylesheet" href="<?php echo escape(app_url('assets/css/style.css')); ?>">
+    <link rel="stylesheet" href="<?php echo escape(project_url('theme.css') . '?v=10'); ?>">
 </head>
 <body>
-    <div class="app-shell">
-        <aside class="sidebar">
-            <a class="brand" href="<?php echo escape(app_url('')); ?>">Golden Fish <span>POS System</span></a>
-            <p class="nav-label">MY MODULES</p>
-            <nav aria-label="<?php echo escape(ucfirst($user['role'])); ?> navigation">
-                <a class="nav-link" href="<?php echo escape(dashboard_path_for_role($user['role'])); ?>">Dashboard</a>
-                <?php if ($user['role'] === 'admin'): ?>
-                    <a class="nav-link" href="<?php echo escape(app_url('admin/staff.php')); ?>">Staff Accounts</a>
-                <?php endif; ?>
-                <a class="nav-link active" href="<?php echo escape(app_url('members.php')); ?>">Member Registration</a>
-                <a class="nav-link" href="<?php echo escape(app_url('change_password.php')); ?>">Change Password</a>
-            </nav>
-            <form class="logout-form" method="post" action="<?php echo escape(app_url('logout.php')); ?>">
-                <input type="hidden" name="csrf_token" value="<?php echo escape(csrf_token()); ?>">
-                <button class="nav-link logout-button" type="submit">Sign out</button>
-            </form>
-        </aside>
-        <main class="main-content">
-            <header class="page-header">
+    <?php if ($user['role'] === 'staff'): ?>
+    <div class="staff-page">
+        <?php require __DIR__ . '/includes/staff_topbar.php'; ?>
+    <?php else: ?>
+    <div class="home-app">
+        <?php require __DIR__ . '/includes/app_sidebar.php'; ?>
+    <?php endif; ?>
+        <main class="home-main members-main">
+            <header class="home-header">
                 <div>
-                    <p class="eyebrow"><?php echo escape(ucfirst($user['role'])); ?></p>
                     <h1><?php echo escape($pageTitle); ?></h1>
+                    <p class="note mb-0">Find members, confirm consent, and review loyalty points</p>
                 </div>
-                <p class="user-greeting">Hello, <?php echo escape($user['full_name']); ?></p>
+                <?php if ($user['role'] !== 'staff'): ?>
+                    <div class="home-user"><?php echo escape(ucfirst($user['role'])); ?> · <?php echo escape($user['full_name']); ?></div>
+                <?php endif; ?>
             </header>
 
             <?php if ($notice !== ''): ?>
-                <div class="alert alert-success"><?php echo escape($notice); ?></div>
+                <div class="app-message" role="status"><?php echo escape($notice); ?></div>
             <?php endif; ?>
             <?php foreach ($errors as $error): ?>
-                <div class="alert alert-error"><?php echo escape($error); ?></div>
+                <div class="app-message error" role="alert"><?php echo escape($error); ?></div>
             <?php endforeach; ?>
 
-            <section class="panel narrow-panel">
-                <h2>Customer Phone Number</h2>
-                <form method="post" action="<?php echo escape(app_url('members.php')); ?>">
-                    <input type="hidden" name="csrf_token" value="<?php echo escape(csrf_token()); ?>">
-                    <input type="hidden" name="action" value="lookup">
-                    <label for="phone_number">Customer Phone Number</label>
-                    <input id="phone_number" name="phone_number" type="tel" maxlength="30"
-                           autocomplete="tel" required value="<?php echo escape($lookupNumber); ?>"
-                           placeholder="012-3456789 or +60123456789">
-                    <button class="button button-primary" type="submit">Search Member</button>
-                </form>
-            </section>
+            <div class="home-grid member-grid">
+                <section class="box">
+                    <details class="member-registration-dropdown" id="member-registration"<?php echo $registerSectionOpen ? ' open' : ''; ?>>
+                        <summary>Register New Member</summary>
+                        <div class="member-registration-fields">
+                            <h2>New Member Details</h2>
+                            <form class="member-form" method="post" action="<?php echo escape(app_url('members.php')); ?>">
+                                <input type="hidden" name="csrf_token" value="<?php echo escape(csrf_token()); ?>">
+                                <input type="hidden" name="action" value="register">
+                                <label class="f" for="phone_number">Customer Phone Number</label>
+                                <input class="in" id="phone_number" name="phone_number" type="tel" maxlength="30"
+                                       autocomplete="tel" required value="<?php echo escape($lookupNumber); ?>"
+                                       placeholder="012-3456789 or +60123456789">
+                                <label class="member-consent">
+                                    <input type="checkbox" name="customer_consent" value="yes" required>
+                                    Customer confirmed consent
+                                </label>
+                                <button class="btn" type="submit">Register Member</button>
+                            </form>
+                        </div>
+                    </details>
+                </section>
 
-            <?php if ($existingMember !== false): ?>
-                <section class="panel narrow-panel result-panel">
+                <section class="box">
+                    <h2>Search Registered Members</h2>
+                    <form class="member-search-form" method="get" action="<?php echo escape(app_url('members.php')); ?>">
+                        <label class="f" for="search">Member ID or phone number</label>
+                        <input class="in" id="search" name="search" type="search"
+                               value="<?php echo escape($search); ?>"
+                               placeholder="MEM-000002 or 012-3456789">
+                        <button class="btn" type="submit">Search</button>
+                        <?php if ($search !== ''): ?>
+                            <a class="btn ghost member-action" href="<?php echo escape(app_url('members.php')); ?>">Clear</a>
+                        <?php endif; ?>
+                    </form>
+
+                    <?php if ($search !== '' && $members === []): ?>
+                        <p class="note">No registered member found.</p>
+                    <?php endif; ?>
+                </section>
+            </div>
+
+            <?php if (is_array($existingMember)): ?>
+                <section class="box member-result">
                     <h2>Existing Member</h2>
                     <p><strong>Member ID:</strong> <?php echo escape(member_display_id((int) $existingMember['id'])); ?></p>
                     <p><strong>Phone Number:</strong> <?php echo escape($existingMember['phone_number']); ?></p>
                     <p><strong>Registered:</strong> <?php echo escape($existingMember['registered_at']); ?></p>
-                </section>
-            <?php elseif ($showConsent && $normalizedPhone !== null): ?>
-                <section class="panel narrow-panel result-panel">
-                    <h2>New Member</h2>
-                    <p>The customer voluntarily agrees to become a member?</p>
-                    <form method="post" action="<?php echo escape(app_url('members.php')); ?>">
-                        <input type="hidden" name="csrf_token" value="<?php echo escape(csrf_token()); ?>">
-                        <input type="hidden" name="action" value="register">
-                        <input type="hidden" name="phone_number" value="<?php echo escape($normalizedPhone); ?>">
-                        <label class="consent-label">
-                            <input class="consent-checkbox" type="checkbox" name="customer_consent" value="yes" required>
-                            Customer confirmed consent
-                        </label>
-                        <button class="button button-primary" type="submit">Register Member</button>
-                    </form>
+                    <p><strong>Available Loyalty Points:</strong>
+                        <?php echo number_format(max(
+                            0,
+                            (int) $existingMember['points_balance'] - (int) $existingMember['reserved_points']
+                        )); ?>
+                    </p>
                 </section>
             <?php endif; ?>
 
-            <section class="panel table-panel">
-                <h2>Search Registered Members</h2>
-                <form class="search-form" method="get" action="<?php echo escape(app_url('members.php')); ?>">
-                    <label for="search">Member ID or phone number</label>
-                    <input id="search" name="search" type="search"
-                           value="<?php echo escape($search); ?>"
-                           placeholder="MEM-000002 or 012-3456789">
-                    <button class="button button-primary" type="submit">Search</button>
-                    <?php if ($search !== ''): ?>
-                        <a class="button button-secondary" href="<?php echo escape(app_url('members.php')); ?>">Clear</a>
-                    <?php endif; ?>
-                </form>
-
-                <?php if ($search !== '' && $members !== []): ?>
+            <?php if ($search !== '' && $members !== []): ?>
+                <section class="box">
+                    <h2>Member Search Results</h2>
                     <div class="table-wrap">
                         <table>
                             <thead>
                                 <tr>
                                     <th>Member ID</th>
                                     <th>Phone Number</th>
+                                    <th>Available Points</th>
                                     <th>Registered</th>
                                 </tr>
                             </thead>
@@ -230,17 +247,34 @@ if ($search !== '') {
                                     <tr>
                                         <td><?php echo escape(member_display_id((int) $member['id'])); ?></td>
                                         <td><?php echo escape($member['phone_number']); ?></td>
+                                        <td><?php echo number_format(max(
+                                            0,
+                                            (int) $member['points_balance'] - (int) $member['reserved_points']
+                                        )); ?></td>
                                         <td><?php echo escape($member['registered_at']); ?></td>
                                     </tr>
                                 <?php endforeach; ?>
                             </tbody>
                         </table>
                     </div>
-                <?php elseif ($search !== ''): ?>
-                    <p class="empty-state">No registered member found.</p>
-                <?php endif; ?>
-            </section>
+                </section>
+            <?php endif; ?>
         </main>
     </div>
+<?php if ($user['role'] === 'staff'): ?>
+<script>
+    const memberRegistrationToggle = document.getElementById('member-registration-toggle');
+    const memberRegistrationPanel = document.getElementById('member-registration');
+
+    if (memberRegistrationToggle && memberRegistrationPanel) {
+        memberRegistrationToggle.addEventListener('click', () => {
+            memberRegistrationPanel.open = !memberRegistrationPanel.open;
+        });
+        memberRegistrationPanel.addEventListener('toggle', () => {
+            memberRegistrationToggle.setAttribute('aria-expanded', memberRegistrationPanel.open ? 'true' : 'false');
+        });
+    }
+</script>
+<?php endif; ?>
 </body>
 </html>

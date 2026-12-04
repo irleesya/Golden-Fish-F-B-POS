@@ -1,5 +1,9 @@
 <?php
-session_start();
+require_once __DIR__ . '/../includes/bootstrap.php';
+require_staff_ordering();
+
+$user = $currentUser;
+$activeModule = 'ordering';
 
 function escapeOutput(string $value): string
 {
@@ -142,19 +146,14 @@ if (!is_array($receipt) || empty($receipt['order_id']) || !is_array($receipt['it
             }
         }
     </style>
-    <link href="../assets/css/golden-fish-brand.css" rel="stylesheet">
+    <link href="../assets/css/golden-fish-brand.css?v=2" rel="stylesheet">
+    <link rel="stylesheet" href="<?php echo escapeOutput(project_url('theme.css') . '?v=9'); ?>">
 </head>
 <body>
-    <header class="topbar d-flex align-items-center">
-        <div class="container-fluid px-4 px-lg-5 d-flex align-items-center">
-            <div class="d-flex align-items-center gap-3">
-                <img src="../assets/brand/golden-fish-logo.png" alt="Golden Fish" class="brand-logo">
-                <div class="brand-name">F&amp;B POS</div>
-            </div>
-        </div>
-    </header>
-
-    <main class="container px-3">
+    <div class="staff-page">
+        <?php require __DIR__ . '/../../Golden Fish POS system/includes/staff_topbar.php'; ?>
+        <main class="home-main ordering-main">
+        <div class="container px-3">
         <section class="receipt-card">
             <div class="p-4 p-md-5">
                 <div class="text-center mb-4">
@@ -169,6 +168,15 @@ if (!is_array($receipt) || empty($receipt['order_id']) || !is_array($receipt['it
                     <span>Order #<?php echo (int) $receipt['order_id']; ?></span>
                     <span><?php echo escapeOutput((string) $receipt['order_date']); ?></span>
                 </div>
+                <?php if (is_array($receipt['member'] ?? null)): ?>
+                    <p class="receipt-meta mb-3">
+                        Member:
+                        <?php if ($receipt['member']['full_name'] !== null && trim((string) $receipt['member']['full_name']) !== ''): ?>
+                            <?php echo escapeOutput((string) $receipt['member']['full_name']); ?> ·
+                        <?php endif; ?>
+                        <?php echo escapeOutput((string) $receipt['member']['phone_number']); ?>
+                    </p>
+                <?php endif; ?>
 
                 <div class="mb-3">
                     <?php foreach ($receipt['items'] as $item): ?>
@@ -191,9 +199,36 @@ if (!is_array($receipt) || empty($receipt['order_id']) || !is_array($receipt['it
                 </div>
 
                 <div class="d-flex justify-content-between align-items-center border-top pt-3">
+                    <span>Subtotal</span>
+                    <span>RM <?php echo number_format((float) ($receipt['subtotal'] ?? $receipt['total']), 2); ?></span>
+                </div>
+                <?php if ((float) ($receipt['discount'] ?? 0) > 0): ?>
+                    <div class="d-flex justify-content-between align-items-center pt-2">
+                        <span>Loyalty Discount</span>
+                        <span>- RM <?php echo number_format((float) $receipt['discount'], 2); ?></span>
+                    </div>
+                <?php endif; ?>
+                <div class="d-flex justify-content-between align-items-center border-top pt-3 mt-2">
                     <span class="fw-bold">Total</span>
                     <span class="receipt-total">RM <?php echo number_format((float) $receipt['total'], 2); ?></span>
                 </div>
+                <?php if ((int) ($receipt['points_redeemed'] ?? 0) > 0 || (int) ($receipt['points_earned'] ?? 0) > 0): ?>
+                    <div class="border-top mt-3 pt-3 receipt-meta">
+                        <?php if ((int) ($receipt['points_redeemed'] ?? 0) > 0): ?>
+                            <div><?php echo number_format((int) $receipt['points_redeemed']); ?> loyalty points redeemed</div>
+                        <?php endif; ?>
+                        <?php if ((int) ($receipt['points_earned'] ?? 0) > 0): ?>
+                            <div class="text-success"><?php echo number_format((int) $receipt['points_earned']); ?> loyalty points earned</div>
+                        <?php endif; ?>
+                    </div>
+                <?php endif; ?>
+                <?php if (!empty($receipt['missing_inventory_recipes'])): ?>
+                    <div class="alert alert-warning mt-3">
+                        Inventory recipes still need setup for:
+                        <?php echo escapeOutput(implode(', ', $receipt['missing_inventory_recipes'])); ?>.
+                        These product sales did not deduct stock.
+                    </div>
+                <?php endif; ?>
 
                 <?php if (!empty($receipt['payments'])): ?>
                     <div class="border-top mt-3 pt-3">
@@ -223,6 +258,8 @@ if (!is_array($receipt) || empty($receipt['order_id']) || !is_array($receipt['it
                 </div>
             </div>
         </section>
-    </main>
+        </div>
+        </main>
+    </div>
 </body>
 </html>

@@ -1,5 +1,8 @@
 <?php
-require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../includes/bootstrap.php';
+require_role($pdo, 'admin');
+$user = $currentUser;
+$activeModule = 'products';
 
 $errors = [];
 $successMessage = '';
@@ -27,7 +30,9 @@ if (!$productId) {
 if ($product && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $confirmed = $_POST['confirm_delete'] ?? '';
 
-    if ($confirmed !== 'yes') {
+    if (!csrf_token_is_valid()) {
+        $errors[] = 'Your form session expired. Refresh the page and try again.';
+    } elseif ($confirmed !== 'yes') {
         $errors[] = 'Please confirm that you want to delete this product.';
     } else {
         try {
@@ -294,27 +299,22 @@ function escapeOutput(string $value): string
         }
     </style>
     <link href="../assets/css/golden-fish-brand.css" rel="stylesheet">
+    <link rel="stylesheet" href="<?php echo escape(project_url('theme.css') . '?v=4'); ?>">
 </head>
 <body>
-    <header class="topbar d-flex align-items-center">
-        <div class="container-fluid px-4 px-lg-5 d-flex align-items-center justify-content-between">
-            <div class="d-flex align-items-center gap-3">
-                <img src="../assets/brand/golden-fish-logo.png" alt="Golden Fish" class="brand-logo">
-                <div class="brand-name">F&amp;B POS</div>
+    <div class="home-app">
+        <?php require __DIR__ . '/../../Golden Fish POS system/includes/app_sidebar.php'; ?>
+        <main class="home-main product-main">
+        <header class="home-header">
+            <div>
+                <h1>Delete Product</h1>
+                <p class="note mb-0">Confirm whether this product should be removed from the menu.</p>
             </div>
-        </div>
-    </header>
-
-    <main class="container page-shell py-4 py-lg-5">
-        <a href="list.php" class="back-link d-inline-flex align-items-center gap-2 mb-3">
-            <i class="bi bi-arrow-left"></i>
-            Back to Product Management
-        </a>
-
-        <div class="mb-4">
-            <h1 class="page-title mb-1">Delete Product</h1>
-            <p class="page-subtitle mb-0">Confirm whether this product should be removed from the menu.</p>
-        </div>
+            <a href="list.php" class="btn alt d-inline-flex align-items-center justify-content-center gap-2">
+                <i class="bi bi-arrow-left"></i>
+                Back to Products
+            </a>
+        </header>
 
         <?php if (!empty($errors)): ?>
             <div class="alert alert-danger" role="alert">
@@ -382,6 +382,7 @@ function escapeOutput(string $value): string
                     onsubmit="return confirm('Delete this product permanently?');"
                 >
                     <input type="hidden" name="confirm_delete" value="yes">
+                    <input type="hidden" name="csrf_token" value="<?php echo escapeOutput(csrf_token()); ?>">
                     <a href="list.php" class="btn btn-fish-secondary">Cancel</a>
                     <button type="submit" class="btn btn-fish-danger">
                         <i class="bi bi-trash3 me-1"></i>
@@ -390,6 +391,7 @@ function escapeOutput(string $value): string
                 </form>
             </section>
         <?php endif; ?>
-    </main>
+        </main>
+    </div>
 </body>
 </html>

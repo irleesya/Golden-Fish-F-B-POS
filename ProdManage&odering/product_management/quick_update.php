@@ -1,5 +1,6 @@
 <?php
-require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../includes/bootstrap.php';
+require_role($pdo, 'admin');
 
 header('Content-Type: application/json');
 
@@ -8,6 +9,15 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     echo json_encode([
         'success' => false,
         'message' => 'Invalid request method.'
+    ]);
+    exit;
+}
+
+if (!csrf_token_is_valid()) {
+    http_response_code(400);
+    echo json_encode([
+        'success' => false,
+        'message' => 'Your form session expired. Refresh the page and try again.'
     ]);
     exit;
 }

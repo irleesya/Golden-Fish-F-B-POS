@@ -1,6 +1,10 @@
 <?php
-session_start();
-require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../includes/bootstrap.php';
+require_staff_ordering();
+require_once __DIR__ . '/../../Golden Fish POS system/includes/inventory_ledger.php';
+
+$user = $currentUser;
+$activeModule = 'ordering';
 
 function escapeOutput(string $value): string
 {
@@ -83,7 +87,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         $pdo->beginTransaction();
         $orderStatement = $pdo->prepare(
-            'SELECT order_id, total_amount, order_status, order_date
+            'SELECT order_id, member_id, subtotal, discount_amount, total_amount,
+                    loyalty_points_redeemed, order_status, order_date
              FROM orders
              WHERE order_id = ?
              FOR UPDATE'
@@ -93,6 +98,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$order || $order['order_status'] !== 'Pending') {
             throw new RuntimeException('This order is no longer awaiting payment.');
         }
+        $orderMember = null;
+        if ($order['member_id'] !== null) {
+            $memberStatement = $pdo->prepare(
+                'SELECT full_name, phone_number FROM members WHERE id = ?'
+            );
+            $memberStatement->execute([(int) $order['member_id']]);
+            $orderMember = $memberStatement->fetch() ?: null;
+        }
 
         $activeTotalStatement = $pdo->prepare(
             "SELECT COALESCE(SUM(line_total), 0)
@@ -100,15 +113,58 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
              WHERE order_id = ? AND item_status = 'Active'"
         );
         $activeTotalStatement->execute([$orderId]);
-        $totalCents = (int) round((float) $activeTotalStatement->fetchColumn() * 100);
+        $activeSubtotalCents = (int) round((float) $activeTotalStatement->fetchColumn() * 100);
+        $subtotalCents = (int) round((float) $order['subtotal'] * 100);
+        $discountCents = (int) round((float) $order['discount_amount'] * 100);
         $storedTotalCents = (int) round((float) $order['total_amount'] * 100);
-        if ($totalCents < 1 || $totalCents !== $storedTotalCents) {
+        if ($activeSubtotalCents < 1
+            || $activeSubtotalCents !== $subtotalCents
+            || $subtotalCents - $discountCents !== $storedTotalCents
+            || $storedTotalCents < 1
+        ) {
             throw new RuntimeException('This order has no payable items. Void the order instead.');
         }
 
+        $pointsRedeemed = (int) $order['loyalty_points_redeemed'];
+        if ($pointsRedeemed > 0) {
+            if ($order['member_id'] === null) {
+                throw new RuntimeException('This order has a loyalty redemption but no member.');
+            }
+            $lockMemberStatement = $pdo->prepare('SELECT id FROM members WHERE id = ? FOR UPDATE');
+            $lockMemberStatement->execute([(int) $order['member_id']]);
+            if (!$lockMemberStatement->fetchColumn()) {
+                throw new RuntimeException('The member for this order no longer exists.');
+            }
+
+            $balanceStatement = $pdo->prepare(
+                'SELECT COALESCE(SUM(points_changed), 0)
+                 FROM loyalty_transactions
+                 WHERE member_id = ?'
+            );
+            $balanceStatement->execute([(int) $order['member_id']]);
+            $pointBalance = (int) $balanceStatement->fetchColumn();
+
+            $otherReservationsStatement = $pdo->prepare(
+                "SELECT COALESCE(SUM(loyalty_points_redeemed), 0)
+                 FROM orders
+                 WHERE member_id = ? AND order_status = 'Pending' AND order_id <> ?"
+            );
+            $otherReservationsStatement->execute([(int) $order['member_id'], $orderId]);
+            $otherReservedPoints = (int) $otherReservationsStatement->fetchColumn();
+            if ($pointsRedeemed > max(0, $pointBalance - $otherReservedPoints)) {
+                throw new RuntimeException('Reserved loyalty points are no longer available. Void this order and create it again.');
+            }
+        }
+
+        $missingInventoryRecipes = consume_inventory_for_order(
+            $pdo,
+            (int) $orderId,
+            (int) $currentUser['id']
+        );
+
         foreach ($tenders as $method => $amountValue) {
             if ($amountValue === '' && count($tenders) === 1) {
-                $tenders[$method] = $totalCents;
+                $tenders[$method] = $storedTotalCents;
                 continue;
             }
             $amountCents = amountToCents($amountValue);
@@ -125,7 +181,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $nonCashTotalCents = 0;
         foreach ($tenders as $method => $amountCents) {
             if ($method !== 'Cash') {
-                if ($amountCents > $totalCents - $nonCashTotalCents) {
+                if ($amountCents > $storedTotalCents - $nonCashTotalCents) {
                     throw new RuntimeException('Non-cash payments cannot exceed the amount due.');
                 }
                 $nonCashTotalCents += $amountCents;
@@ -136,7 +192,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $changeCents = 0;
         $cashAppliedCents = 0;
         if ($cashTenderedCents !== null) {
-            $remainingCents = $totalCents - $nonCashTotalCents;
+            $remainingCents = $storedTotalCents - $nonCashTotalCents;
             if ($remainingCents < 1) {
                 throw new RuntimeException('Cash is not needed because the other payments cover the order.');
             }
@@ -145,7 +201,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $cashAppliedCents = $remainingCents;
             $changeCents = $cashTenderedCents - $remainingCents;
-        } elseif ($nonCashTotalCents !== $totalCents) {
+        } elseif ($nonCashTotalCents !== $storedTotalCents) {
             throw new RuntimeException('Payment amounts must equal the order total.');
         }
 
@@ -170,11 +226,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
         }
 
+        $pointsEarned = $order['member_id'] !== null ? intdiv($storedTotalCents, 100) : 0;
+        if ($pointsRedeemed > 0) {
+            $redeemedStatement = $pdo->prepare(
+                "INSERT INTO loyalty_transactions
+                    (member_id, order_id, points_changed, transaction_type)
+                 VALUES (?, ?, ?, 'Redeemed')"
+            );
+            $redeemedStatement->execute([
+                (int) $order['member_id'],
+                $orderId,
+                -$pointsRedeemed,
+            ]);
+        }
+        if ($pointsEarned > 0) {
+            $earnedStatement = $pdo->prepare(
+                "INSERT INTO loyalty_transactions
+                    (member_id, order_id, points_changed, transaction_type)
+                 VALUES (?, ?, ?, 'Earned')"
+            );
+            $earnedStatement->execute([
+                (int) $order['member_id'],
+                $orderId,
+                $pointsEarned,
+            ]);
+        }
+
         $paidStatement = $pdo->prepare(
-            "UPDATE orders SET order_status = 'Paid'
+            "UPDATE orders
+             SET order_status = 'Paid', loyalty_points_earned = ?
              WHERE order_id = ? AND order_status = 'Pending'"
         );
-        $paidStatement->execute([$orderId]);
+        $paidStatement->execute([$pointsEarned, $orderId]);
         if ($paidStatement->rowCount() !== 1) {
             throw new RuntimeException('This order could not be marked as paid.');
         }
@@ -213,10 +296,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $_SESSION['ordering_last_receipt'] = [
             'order_id' => (int) $orderId,
             'order_date' => $order['order_date'],
+            'member' => $orderMember,
             'items' => $receiptItems,
             'payments' => $receiptPayments,
-            'subtotal' => number_format($storedTotalCents / 100, 2, '.', ''),
+            'subtotal' => number_format($subtotalCents / 100, 2, '.', ''),
+            'discount' => number_format($discountCents / 100, 2, '.', ''),
             'total' => number_format($storedTotalCents / 100, 2, '.', ''),
+            'points_redeemed' => $pointsRedeemed,
+            'points_earned' => $pointsEarned,
+            'missing_inventory_recipes' => $missingInventoryRecipes,
             'change' => number_format($changeCents / 100, 2, '.', '')
         ];
         header('Location: success.php');
@@ -236,7 +324,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $orderStatement = $pdo->prepare(
-    "SELECT order_id, total_amount, order_date
+    "SELECT order_id, member_id, subtotal, discount_amount, total_amount, order_date
      FROM orders
      WHERE order_id = ? AND order_status = 'Pending'"
 );
@@ -249,6 +337,14 @@ if (!$order) {
     ];
     header('Location: orders.php');
     exit;
+}
+$orderMember = null;
+if ($order['member_id'] !== null) {
+    $memberStatement = $pdo->prepare(
+        'SELECT full_name, phone_number FROM members WHERE id = ?'
+    );
+    $memberStatement->execute([(int) $order['member_id']]);
+    $orderMember = $memberStatement->fetch() ?: null;
 }
 if ((float) $order['total_amount'] <= 0) {
     $_SESSION['ordering_flash'] = [
@@ -289,27 +385,33 @@ unset($_SESSION['ordering_flash']);
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Payment | Golden Fish F&amp;B POS</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets/css/golden-fish-brand.css" rel="stylesheet">
+    <link href="../assets/css/golden-fish-brand.css?v=2" rel="stylesheet">
     <style>
-        body { min-height: 100vh; background: #fffdf7; }
-        .topbar { height: 72px; background: #fff; border-bottom: 1px solid var(--gold-fish-border); }
+        body { min-height: 100vh; }
         .payment-card { max-width: 760px; margin: 32px auto; border: 1px solid var(--gold-fish-border); border-radius: 16px; background: #fff; }
         .payment-row { border: 1px solid var(--gold-fish-border); border-radius: 12px; padding: 12px; }
     </style>
+    <link rel="stylesheet" href="<?php echo escapeOutput(project_url('theme.css') . '?v=9'); ?>">
 </head>
 <body>
-    <header class="topbar d-flex align-items-center">
-        <div class="container d-flex align-items-center gap-3">
-            <img src="../assets/brand/golden-fish-logo.png" alt="Golden Fish" class="brand-logo">
-            <strong class="brand-name">F&amp;B POS</strong>
-        </div>
-    </header>
-    <main class="container px-3">
+    <div class="staff-page">
+        <?php require __DIR__ . '/../../Golden Fish POS system/includes/staff_topbar.php'; ?>
+        <main class="home-main ordering-main">
+        <div class="container px-3">
         <section class="payment-card p-4 p-md-5">
             <div class="d-flex justify-content-between align-items-start gap-3 mb-4">
                 <div>
                     <h1 class="h3 fw-bold mb-1">Payment</h1>
                     <p class="text-secondary mb-0">Order #<?php echo (int) $order['order_id']; ?></p>
+                    <?php if ($orderMember !== null): ?>
+                        <p class="small text-secondary mb-0">
+                            Member:
+                            <?php if ($orderMember['full_name'] !== null && trim((string) $orderMember['full_name']) !== ''): ?>
+                                <?php echo escapeOutput((string) $orderMember['full_name']); ?> ·
+                            <?php endif; ?>
+                            <?php echo escapeOutput((string) $orderMember['phone_number']); ?>
+                        </p>
+                    <?php endif; ?>
                 </div>
                 <a href="orders.php" class="btn btn-fish-secondary">Order Management</a>
             </div>
@@ -335,6 +437,16 @@ unset($_SESSION['ordering_flash']);
                         <span>RM <?php echo number_format((float) $item['line_total'], 2); ?></span>
                     </div>
                 <?php endforeach; ?>
+                <div class="d-flex justify-content-between border-top pt-3 mt-2">
+                    <span>Subtotal</span>
+                    <span>RM <?php echo number_format((float) $order['subtotal'], 2); ?></span>
+                </div>
+                <?php if ((float) $order['discount_amount'] > 0): ?>
+                    <div class="d-flex justify-content-between pt-2 text-success">
+                        <span>Loyalty Discount</span>
+                        <span>- RM <?php echo number_format((float) $order['discount_amount'], 2); ?></span>
+                    </div>
+                <?php endif; ?>
                 <div class="d-flex justify-content-between border-top pt-3 mt-2 fw-bold">
                     <span>Amount Due</span>
                     <span class="fs-4 text-danger">RM <?php echo number_format((float) $order['total_amount'], 2); ?></span>
@@ -382,7 +494,9 @@ unset($_SESSION['ordering_flash']);
                 <button type="submit" class="btn btn-fish-primary w-100">Complete Payment</button>
             </form>
         </section>
-    </main>
+        </div>
+        </main>
+    </div>
     <template id="payment-row-template">
         <div class="payment-row row g-2 align-items-end mb-2">
             <div class="col-md-5">
