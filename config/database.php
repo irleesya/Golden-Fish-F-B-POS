@@ -2,11 +2,12 @@
 
 declare(strict_types=1);
 
-$host = '127.0.0.1';
-$databaseName = 'goldenfish_db';
-$username = 'root';
-$password = '';
-$dsn = "mysql:host={$host};dbname={$databaseName};charset=utf8mb4";
+$host = getenv('MYSQLHOST') ?: '127.0.0.1';
+$port = getenv('MYSQLPORT') ?: '3306';
+$databaseName = getenv('MYSQLDATABASE') ?: 'goldenfish_db';
+$username = getenv('MYSQLUSER') ?: 'root';
+$password = getenv('MYSQLPASSWORD') ?: '';
+$dsn = "mysql:host={$host};port={$port};dbname={$databaseName};charset=utf8mb4";
 
 $options = [
     PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
