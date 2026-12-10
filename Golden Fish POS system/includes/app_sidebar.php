@@ -14,7 +14,7 @@ $orderingActive = ($activeModule ?? '') === 'ordering';
 ?>
 <aside class="side" aria-label="Main navigation">
     <a class="brand" href="<?php echo escape($dashboardUrl); ?>">
-        <span class="logo">🐟</span><b>Golden Fish</b>
+        <img class="logo" src="<?php echo escape(project_url('ProdManage&odering/assets/brand/golden-fish-logo.png')); ?>" alt="Golden Fish"><b>Golden Fish</b>
     </a>
     <p class="nav-label">POS SYSTEM</p>
     <nav>
