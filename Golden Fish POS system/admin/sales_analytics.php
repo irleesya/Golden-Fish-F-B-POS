@@ -50,10 +50,7 @@ $summaryStatement = $pdo->prepare(
        AND order_date >= :start_date
        AND order_date < :end_date"
 );
-$summaryStatement->execute([
-    'start_date' => $startDate,
-    'end_date' => $endDate,
-]);
+$summaryStatement->execute(['start_date' => $startDate, 'end_date' => $endDate]);
 $summary = $summaryStatement->fetch();
 
 $trendFormat = $period === 'year' ? '%Y-%m' : '%Y-%m-%d';
@@ -82,17 +79,15 @@ $cursor = $periodStart;
 $lastChartDate = $period === 'year' ? $today->modify('first day of this month') : $today;
 while ($cursor <= $lastChartDate) {
     $key = $period === 'year' ? $cursor->format('Y-m') : $cursor->format('Y-m-d');
-    $label = $period === 'year' ? $cursor->format('M') : $cursor->format('d M');
     $chartPoints[] = [
-        'label' => $label,
+        'label' => $period === 'year' ? $cursor->format('M') : $cursor->format('d M'),
         'revenue' => $trendByPeriod[$key] ?? 0.0,
     ];
     $cursor = $period === 'year' ? $cursor->modify('first day of next month') : $cursor->modify('+1 day');
 }
 
 $topProductStatement = $pdo->prepare(
-    "SELECT p.product_name,
-            SUM(oi.quantity) AS units_sold,
+    "SELECT p.product_name, SUM(oi.quantity) AS units_sold,
             SUM(oi.line_total) AS product_revenue
      FROM orders o
      JOIN order_items oi ON oi.order_id = o.order_id AND oi.item_status = 'Active'
@@ -104,15 +99,11 @@ $topProductStatement = $pdo->prepare(
      ORDER BY units_sold DESC, product_revenue DESC, p.product_name
      LIMIT 1"
 );
-$topProductStatement->execute([
-    'start_date' => $startDate,
-    'end_date' => $endDate,
-]);
+$topProductStatement->execute(['start_date' => $startDate, 'end_date' => $endDate]);
 $topProduct = $topProductStatement->fetch();
 
 $employeeStatement = $pdo->prepare(
-    "SELECT u.full_name, u.role,
-            COUNT(o.order_id) AS order_count,
+    "SELECT u.full_name, u.role, COUNT(o.order_id) AS order_count,
             COALESCE(SUM(o.total_amount), 0) AS revenue
      FROM orders o
      JOIN users u ON u.id = o.staff_user_id
@@ -122,55 +113,39 @@ $employeeStatement = $pdo->prepare(
      GROUP BY u.id, u.full_name, u.role
      ORDER BY revenue DESC, order_count DESC, u.full_name"
 );
-$employeeStatement->execute([
-    'start_date' => $startDate,
-    'end_date' => $endDate,
-]);
+$employeeStatement->execute(['start_date' => $startDate, 'end_date' => $endDate]);
 $employees = $employeeStatement->fetchAll();
 
 $unassignedStatement = $pdo->prepare(
-    "SELECT COUNT(*)
-     FROM orders
-     WHERE order_status = 'Paid'
-       AND staff_user_id IS NULL
-       AND order_date >= :start_date
-       AND order_date < :end_date"
+    "SELECT COUNT(*) FROM orders
+     WHERE order_status = 'Paid' AND staff_user_id IS NULL
+       AND order_date >= :start_date AND order_date < :end_date"
 );
-$unassignedStatement->execute([
-    'start_date' => $startDate,
-    'end_date' => $endDate,
-]);
+$unassignedStatement->execute(['start_date' => $startDate, 'end_date' => $endDate]);
 $unassignedOrderCount = (int) $unassignedStatement->fetchColumn();
 
 if (($_GET['export'] ?? '') === 'csv') {
     $safeCsvText = static function (string $value): string {
         return preg_match('/^[\s]*[=+\-@]/', $value) === 1 ? "'" . $value : $value;
     };
-
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="golden-fish-sales-' . $period . '.csv"');
     $output = fopen('php://output', 'wb');
     if ($output === false) {
         throw new RuntimeException('The sales report export could not be opened.');
     }
-
     fputcsv($output, ['Type', 'Date / Employee', 'Orders', 'Units Sold', 'Revenue (RM)']);
     foreach ($chartPoints as $index => $point) {
         fputcsv($output, [
             'Sales trend',
             $period === 'year' ? $periodStart->modify('+' . $index . ' months')->format('Y-m') : $periodStart->modify('+' . $index . ' days')->format('Y-m-d'),
-            '',
-            '',
-            number_format($point['revenue'], 2, '.', ''),
+            '', '', number_format($point['revenue'], 2, '.', ''),
         ]);
     }
     foreach ($employees as $employee) {
         fputcsv($output, [
-            'Employee performance',
-            $safeCsvText((string) $employee['full_name']),
-            (int) $employee['order_count'],
-            '',
-            number_format((float) $employee['revenue'], 2, '.', ''),
+            'Employee performance', $safeCsvText((string) $employee['full_name']),
+            (int) $employee['order_count'], '', number_format((float) $employee['revenue'], 2, '.', ''),
         ]);
     }
     if ($unassignedOrderCount > 0) {
@@ -206,12 +181,7 @@ $chartSvg .= '</svg>';
 
 $pageTitle = 'Sales Analytics';
 $activeModule = 'sales';
-$periodOptions = [
-    'today' => 'Today',
-    'week' => 'This Week',
-    'month' => 'This Month',
-    'year' => 'This Year',
-];
+$periodOptions = ['today' => 'Today', 'week' => 'This Week', 'month' => 'This Month', 'year' => 'This Year'];
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -219,7 +189,7 @@ $periodOptions = [
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title><?php echo escape($pageTitle); ?> | Golden Fish POS</title>
-    <link rel="stylesheet" href="<?php echo escape(project_url('theme.css') . '?v=2'); ?>">
+    <link rel="stylesheet" href="<?php echo escape(project_url('theme.css') . '?v=3'); ?>">
     <style>
         .period-link { text-decoration: none; }
         .report-controls { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -236,7 +206,6 @@ $periodOptions = [
 <body>
     <div class="home-app">
         <?php require __DIR__ . '/../includes/app_sidebar.php'; ?>
-
         <main class="home-main">
             <header class="home-header">
                 <div>
@@ -252,7 +221,7 @@ $periodOptions = [
                 <div class="cps" aria-label="Report period">
                     <?php foreach ($periodOptions as $periodKey => $periodName): ?>
                         <a class="cp period-link <?php echo $period === $periodKey ? 'on' : ''; ?>"
-                           href="?period=<?php echo escape($periodKey); ?>"><?php echo escape($periodName); ?></a>
+                           href="?period=<?php echo escape($periodKey); ?>" <?php echo $period === $periodKey ? 'aria-current="page"' : ''; ?>><?php echo escape($periodName); ?></a>
                     <?php endforeach; ?>
                 </div>
                 <span class="note"><?php echo escape($periodLabel); ?> · Paid orders only; pending and void orders are excluded.</span>
@@ -262,8 +231,7 @@ $periodOptions = [
                 <div class="k">Total Revenue<b><?php echo 'RM ' . number_format((float) $summary['revenue'], 2); ?></b></div>
                 <div class="k">Paid Orders<b><?php echo number_format((int) $summary['order_count']); ?></b></div>
                 <div class="k">Average Order Value<b><?php echo 'RM ' . number_format((float) $summary['average_order_value'], 2); ?></b></div>
-                <div class="k">
-                    Top Selling Product
+                <div class="k">Top Selling Product
                     <b style="font-size:22px"><?php echo $topProduct === false ? 'No paid items' : escape((string) $topProduct['product_name']); ?></b>
                     <span class="note"><?php echo $topProduct === false ? 'No paid items in this period' : number_format((int) $topProduct['units_sold']) . ' units sold'; ?></span>
                 </div>
@@ -271,10 +239,7 @@ $periodOptions = [
 
             <div class="an">
                 <section class="card">
-                    <div class="tl">
-                        <h2>Sales Performance Trend</h2>
-                        <span class="note">Revenue from paid orders · RM</span>
-                    </div>
+                    <div class="tl"><h2>Sales Performance Trend</h2><span class="note">Revenue from paid orders · RM</span></div>
                     <?php if ((int) $summary['order_count'] === 0): ?>
                         <p class="note">No paid sales were recorded during this period.</p>
                     <?php endif; ?>
@@ -284,9 +249,7 @@ $periodOptions = [
                 <section class="card" id="employee-performance">
                     <h2 style="margin-bottom:12px">Employee Sales Performance</h2>
                     <p class="note staff-note">Revenue is attributed to the authenticated employee who created each order.</p>
-                    <div class="note lr">
-                        <span></span><b>Employee</b><b class="r">Orders</b><b class="r">Revenue</b>
-                    </div>
+                    <div class="note lr"><span></span><b>Employee</b><b class="r">Orders</b><b class="r">Revenue</b></div>
                     <?php if ($employees === []): ?>
                         <p class="report-empty">No attributed paid orders were recorded during this period.</p>
                     <?php else: ?>
