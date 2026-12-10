@@ -3,7 +3,7 @@ $staffTopbarActiveModule = isset($activeModule) && is_string($activeModule) ? $a
 ?>
 <header class="staff-topbar">
     <a class="staff-brand" href="<?php echo escape(project_url('ProdManage&odering/ordering/index.php')); ?>">
-        <span class="logo" aria-hidden="true">🐟</span>
+        <img class="logo" src="<?php echo escape(project_url('ProdManage&odering/assets/brand/golden-fish-logo.png')); ?>" alt="Golden Fish">
         <strong>Golden Fish</strong>
     </a>
     <nav class="staff-topbar-nav" aria-label="Staff navigation">
