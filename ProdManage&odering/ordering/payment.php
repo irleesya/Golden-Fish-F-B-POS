@@ -254,10 +254,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $paidStatement = $pdo->prepare(
             "UPDATE orders
-             SET order_status = 'Paid', loyalty_points_earned = ?
+             SET order_status = 'Paid', loyalty_points_earned = ?,
+                 staff_user_id = IF(?, ?, staff_user_id)
              WHERE order_id = ? AND order_status = 'Pending'"
         );
-        $paidStatement->execute([$pointsEarned, $orderId]);
+        // When an admin takes the payment, attribute the order to that admin.
+        $paidStatement->execute([
+            $pointsEarned,
+            $currentUser['role'] === 'admin' ? 1 : 0,
+            (int) $currentUser['id'],
+            $orderId
+        ]);
         if ($paidStatement->rowCount() !== 1) {
             throw new RuntimeException('This order could not be marked as paid.');
         }
@@ -391,7 +398,7 @@ unset($_SESSION['ordering_flash']);
         .payment-card { max-width: 760px; margin: 32px auto; border: 1px solid var(--gold-fish-border); border-radius: 16px; background: #fff; }
         .payment-row { border: 1px solid var(--gold-fish-border); border-radius: 12px; padding: 12px; }
     </style>
-    <link rel="stylesheet" href="<?php echo escapeOutput(project_url('theme.css') . '?v=9'); ?>">
+    <link rel="stylesheet" href="<?php echo escapeOutput(project_url('theme.css') . '?v=10'); ?>">
 </head>
 <body>
     <div class="staff-page">

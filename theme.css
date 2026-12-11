@@ -294,7 +294,7 @@ th { color: var(--ink-muted); font-size: .85rem; }
 }
 
 /* Centre labels in Bootstrap-style action buttons (e.g. Proceed to Payment on Orders) */
-.btn-fish-primary, .btn-fish-secondary, .btn-fish-danger {
+a.btn.btn-fish-primary, a.btn.btn-fish-secondary, .btn.btn-fish-primary, .btn.btn-fish-secondary, .btn.btn-fish-danger {
   display: inline-flex; align-items: center; justify-content: center;
   min-height: 44px; padding: 0 20px; text-align: center; line-height: 1.2; text-decoration: none;
 }

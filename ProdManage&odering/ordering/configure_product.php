@@ -176,7 +176,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         .option-card { max-width: 720px; margin: 36px auto; border: 1px solid var(--gold-fish-border); border-radius: 16px; background: #fff; }
         .option-group + .option-group { border-top: 1px solid var(--gold-fish-border); }
     </style>
-    <link rel="stylesheet" href="<?php echo escapeOutput(project_url('theme.css') . '?v=9'); ?>">
+    <link rel="stylesheet" href="<?php echo escapeOutput(project_url('theme.css') . '?v=10'); ?>">
 </head>
 <body>
     <div class="staff-page">

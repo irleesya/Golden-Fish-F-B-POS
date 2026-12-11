@@ -232,7 +232,7 @@ unset($_SESSION['ordering_flash']);
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Order Management | Golden Fish F&amp;B POS</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="<?php echo escapeOutput(project_url('theme.css') . '?v=9'); ?>">
+    <link rel="stylesheet" href="<?php echo escapeOutput(project_url('theme.css') . '?v=10'); ?>">
 </head>
 <body>
     <?php if ($currentUser['role'] === 'staff'): ?>
