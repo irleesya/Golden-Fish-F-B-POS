@@ -15,3 +15,16 @@ function require_staff_ordering(): void
         exit('Ordering is available to staff accounts only.');
     }
 }
+
+/**
+ * Display label for an option value. In a topping group, "Kosong" is shown as "No topping added".
+ */
+if (!function_exists('option_value_label')) {
+    function option_value_label(string $groupName, string $value): string
+    {
+        if (stripos($groupName, 'topping') !== false && strcasecmp(trim($value), 'kosong') === 0) {
+            return 'No topping added';
+        }
+        return $value;
+    }
+}

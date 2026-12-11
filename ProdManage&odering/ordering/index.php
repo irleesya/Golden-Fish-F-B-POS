@@ -354,7 +354,7 @@ if (!empty($cart)) {
                     continue;
                 }
                 $unitPriceCents += (int) round((float) $selectedOption['price_adjustment'] * 100);
-                $optionLabels[] = $selectedOption['group_name'] . ': ' . $selectedOption['option_value'];
+                $optionLabels[] = $selectedOption['group_name'] . ': ' . option_value_label((string) $selectedOption['group_name'], (string) $selectedOption['option_value']);
             }
             if (count($foundOptions) !== count(array_unique($selectedValueIds))) {
                 $optionsValid = false;
