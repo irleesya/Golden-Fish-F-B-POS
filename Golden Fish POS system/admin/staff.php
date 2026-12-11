@@ -71,6 +71,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($action === 'create' && (strlen($password) < 12 || strlen($password) > 72)) {
             $errors[] = 'A new staff password must be between 12 and 72 bytes.';
         }
+        $createConfirmationInput = $_POST['password_confirmation'] ?? '';
+        if ($action === 'create' && $password !== (is_string($createConfirmationInput) ? $createConfirmationInput : '')) {
+            $errors[] = 'Password confirmation does not match.';
+        }
+        if ($action === 'create' && $formUsername !== '' && !preg_match('/^[A-Za-z0-9._-]+$/', $formUsername)) {
+            $errors[] = 'Username can only contain letters, numbers, dots, dashes and underscores.';
+        }
 
         if ($action === 'update' && ($submittedId === null || $submittedId === (int) $admin['id'])) {
             $errors[] = 'The staff account to update is invalid.';
@@ -158,6 +165,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'status' => $formStatus,
             ];
         }
+    } elseif ($action === 'set_status') {
+        $newStatus = $formStatus === 'inactive' ? 'inactive' : 'active';
+        if ($submittedId === null || $submittedId === (int) $admin['id']) {
+            $errors[] = 'The staff account to update is invalid.';
+        } else {
+            $toggleStatement = $pdo->prepare(
+                "UPDATE users SET status = :status WHERE id = :id AND role = 'staff'"
+            );
+            $toggleStatement->execute(['status' => $newStatus, 'id' => $submittedId]);
+            $_SESSION['staff_notice'] = $newStatus === 'active'
+                ? 'Staff account reactivated.'
+                : 'Staff account deactivated. They can no longer sign in.';
+            header('Location: ' . app_url('admin/staff.php'));
+            exit;
+        }
+        $formFullName = '';
+        $formUsername = '';
+        $formStatus = 'active';
     } else {
         $errors[] = 'The requested action is invalid.';
     }
@@ -165,20 +190,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $searchInput = $_GET['search'] ?? '';
 $search = is_string($searchInput) ? trim($searchInput) : '';
+$statusFilterInput = $_GET['status'] ?? 'all';
+$statusFilter = is_string($statusFilterInput) && in_array($statusFilterInput, ['active', 'inactive'], true)
+    ? $statusFilterInput
+    : 'all';
 $staffStatement = $pdo->prepare(
-    "SELECT id, username, full_name, status, created_at
-     FROM users
-     WHERE role = 'staff'
-       AND (:search = '' OR username LIKE :username_search OR full_name LIKE :name_search)
-     ORDER BY full_name, id"
+    "SELECT u.id, u.username, u.full_name, u.status, u.created_at,
+            COUNT(o.order_id) AS paid_orders,
+            COALESCE(SUM(o.total_amount), 0) AS paid_revenue,
+            MAX(o.order_date) AS last_order
+     FROM users u
+     LEFT JOIN orders o ON o.staff_user_id = u.id AND o.order_status = 'Paid'
+     WHERE u.role = 'staff'
+       AND (:search = '' OR u.username LIKE :username_search OR u.full_name LIKE :name_search)
+       AND (:status_filter = 'all' OR u.status = :status_value)
+     GROUP BY u.id, u.username, u.full_name, u.status, u.created_at
+     ORDER BY u.status, u.full_name, u.id"
 );
 $likeSearch = '%' . $search . '%';
 $staffStatement->execute([
     'search' => $search,
     'username_search' => $likeSearch,
     'name_search' => $likeSearch,
+    'status_filter' => $statusFilter,
+    'status_value' => $statusFilter,
 ]);
 $staffAccounts = $staffStatement->fetchAll();
+$totals = $pdo->query(
+    "SELECT COUNT(*) AS total_staff,
+            COALESCE(SUM(status = 'active'), 0) AS active_staff,
+            COALESCE(SUM(status = 'inactive'), 0) AS inactive_staff
+     FROM users WHERE role = 'staff'"
+)->fetch();
+$filterUrl = static function (string $status) use ($search): string {
+    $query = [];
+    if ($search !== '') {
+        $query['search'] = $search;
+    }
+    if ($status !== 'all') {
+        $query['status'] = $status;
+    }
+    return app_url('admin/staff.php') . ($query === [] ? '' : '?' . http_build_query($query));
+};
 $activeModule = 'staff';
 ?>
 <!DOCTYPE html>
@@ -187,7 +240,25 @@ $activeModule = 'staff';
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?php echo escape($pageTitle); ?> | Golden Fish POS System</title>
-    <link rel="stylesheet" href="<?php echo escape(project_url('theme.css') . '?v=7'); ?>">
+    <link rel="stylesheet" href="<?php echo escape(project_url('theme.css') . '?v=11'); ?>">
+    <style>
+        .staff-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+        .btn.staff-action { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 16px; font-size: 14px; line-height: 1; text-align: center; text-decoration: none; white-space: nowrap; }
+        .btn.staff-action.danger { border: 1px solid #d9a3a0; background: #fff5f4; color: #9b1c1c; }
+        .btn.staff-action.ok { border: 1px solid #a8d3b5; background: #f1faf4; color: #1f6b3a; }
+        .staff-actions form { margin: 0; }
+        .staff-filter { margin: 0 0 14px; }
+        .staff-meta { color: var(--ink-muted); font-size: 13px; }
+        .pw-row { display: flex; gap: 8px; align-items: stretch; }
+        .pw-row .in { flex: 1; min-width: 0; margin: 0; }
+        .pw-row .btn { min-height: 0; padding: 0 14px; font-size: 13px; white-space: nowrap; }
+        .pw-hint { font-size: 13px; color: var(--ink-muted); margin: 6px 0 0; min-height: 18px; }
+        .pw-hint.bad { color: #b42318; } .pw-hint.good { color: #1f6b3a; }
+        .staff-modal { border: 0; border-radius: 16px; padding: 24px; max-width: 440px; width: 92%; box-shadow: 0 20px 60px #0004; }
+        .staff-modal::backdrop { background: #0006; }
+        .staff-modal h3 { margin: 0 0 8px; }
+        .staff-modal .row { display: flex; gap: 8px; margin-top: 16px; }
+    </style>
     <link rel="icon" type="image/png" href="<?php echo htmlspecialchars(project_url('ProdManage&odering/assets/brand/golden-fish-favicon.png'), ENT_QUOTES, 'UTF-8'); ?>">
 </head>
 <body>
@@ -208,6 +279,12 @@ $activeModule = 'staff';
             <?php foreach ($errors as $error): ?>
                 <div class="app-message error" role="alert"><?php echo escape($error); ?></div>
             <?php endforeach; ?>
+
+            <div class="kp">
+                <div class="k">Staff accounts<b><?php echo (int) $totals['total_staff']; ?></b></div>
+                <div class="k">Active<b><?php echo (int) $totals['active_staff']; ?></b></div>
+                <div class="k">Inactive<b><?php echo (int) $totals['inactive_staff']; ?></b></div>
+            </div>
 
             <div class="staff-grid<?php echo $editingStaff !== null ? ' is-editing' : ''; ?>">
                 <section class="box">
@@ -237,14 +314,22 @@ $activeModule = 'staff';
                                value="<?php echo escape($formFullName); ?>">
 
                         <label class="f" for="username">Username</label>
-                        <input class="in" id="username" name="username" type="text" maxlength="50" autocomplete="off" required
+                        <input class="in" id="username" name="username" type="text" maxlength="50" autocomplete="off" pattern="[A-Za-z0-9._\-]+" title="Letters, numbers, dots, dashes and underscores" required
                                value="<?php echo escape($formUsername); ?>">
 
                         <?php if ($editingStaff === null): ?>
                             <label class="f" for="password">Temporary password</label>
-                            <input class="in" id="password" name="password" type="password" minlength="12" maxlength="72"
-                                   autocomplete="new-password" required>
-                            <p class="note">The staff member can change this password after signing in.</p>
+                            <div class="pw-row">
+                                <input class="in" id="password" name="password" type="password" minlength="12" maxlength="72"
+                                       autocomplete="new-password" required>
+                                <button class="btn ghost" type="button" id="pw-toggle">Show</button>
+                                <button class="btn ghost" type="button" id="pw-generate">Generate</button>
+                            </div>
+                            <label class="f" for="password_confirmation">Confirm password</label>
+                            <input class="in" id="password_confirmation" name="password_confirmation" type="password"
+                                   minlength="12" maxlength="72" autocomplete="new-password" required>
+                            <p class="pw-hint" id="pw-hint">At least 12 characters.</p>
+                            <p class="note">Share it with the staff member securely. They can change it after signing in.</p>
                         <?php else: ?>
                             <div class="staff-edit-section">
                                 <h3>Change Password</h3>
@@ -277,6 +362,9 @@ $activeModule = 'staff';
                         <form class="staff-search" method="get" action="<?php echo escape(app_url('admin/staff.php')); ?>">
                             <label class="f" for="search">Name or username</label>
                             <input class="in" id="search" name="search" type="search" value="<?php echo escape($search); ?>">
+                            <?php if ($statusFilter !== 'all'): ?>
+                                <input type="hidden" name="status" value="<?php echo escape($statusFilter); ?>">
+                            <?php endif; ?>
                             <button class="btn" type="submit">Search</button>
                             <?php if ($search !== ''): ?>
                                 <a class="btn ghost staff-action" href="<?php echo escape(app_url('admin/staff.php')); ?>">Clear</a>
@@ -288,6 +376,11 @@ $activeModule = 'staff';
 
             <section class="box">
                 <h2>Staff Accounts (<?php echo count($staffAccounts); ?>)</h2>
+                <div class="cps staff-filter" aria-label="Filter by status">
+                    <a class="cp <?php echo $statusFilter === 'all' ? 'on' : ''; ?>" href="<?php echo escape($filterUrl('all')); ?>">All</a>
+                    <a class="cp <?php echo $statusFilter === 'active' ? 'on' : ''; ?>" href="<?php echo escape($filterUrl('active')); ?>">Active</a>
+                    <a class="cp <?php echo $statusFilter === 'inactive' ? 'on' : ''; ?>" href="<?php echo escape($filterUrl('inactive')); ?>">Inactive</a>
+                </div>
                 <div class="table-wrap">
                     <table>
                         <thead>
@@ -295,23 +388,32 @@ $activeModule = 'staff';
                                 <th>Full Name</th>
                                 <th>Username</th>
                                 <th>Status</th>
+                                <th>Paid orders</th>
+                                <th>Last order</th>
                                 <th>Created</th>
                                 <th>Actions</th>
                             </tr>
                         </thead>
                         <tbody>
                             <?php if ($staffAccounts === []): ?>
-                                <tr><td colspan="5" class="empty-state">No staff accounts found.</td></tr>
+                                <tr><td colspan="7" class="empty-state"><?php echo $search !== '' || $statusFilter !== 'all' ? 'No staff accounts match your search or filter.' : 'No staff accounts yet. Create the first one above.'; ?></td></tr>
                             <?php else: ?>
                                 <?php foreach ($staffAccounts as $staff): ?>
                                     <tr>
                                         <td><?php echo escape($staff['full_name']); ?></td>
                                         <td><?php echo escape($staff['username']); ?></td>
                                         <td><span class="tg <?php echo $staff['status'] === 'active' ? 't-ok' : 't-bd'; ?>"><?php echo escape(ucfirst($staff['status'])); ?></span></td>
-                                        <td><?php echo escape($staff['created_at']); ?></td>
+                                        <td><?php echo number_format((int) $staff['paid_orders']); ?><div class="staff-meta">RM <?php echo number_format((float) $staff['paid_revenue'], 2); ?></div></td>
+                                        <td><?php echo $staff['last_order'] !== null ? escape((string) $staff['last_order']) : '<span class="staff-meta">No orders yet</span>'; ?></td>
+                                        <td><?php echo escape(substr((string) $staff['created_at'], 0, 10)); ?></td>
                                         <td>
                                             <div class="staff-actions">
                                             <a class="btn ghost staff-action" href="<?php echo escape(app_url('admin/staff.php?edit=' . (int) $staff['id'])); ?>">Edit</a>
+                                            <?php $isActiveStaff = $staff['status'] === 'active'; ?>
+                                            <button type="button" class="btn staff-action <?php echo $isActiveStaff ? 'danger' : 'ok'; ?> status-btn"
+                                                    data-id="<?php echo (int) $staff['id']; ?>"
+                                                    data-name="<?php echo escape((string) $staff['full_name']); ?>"
+                                                    data-next="<?php echo $isActiveStaff ? 'inactive' : 'active'; ?>"><?php echo $isActiveStaff ? 'Deactivate' : 'Reactivate'; ?></button>
                                             </div>
                                         </td>
                                     </tr>
@@ -323,5 +425,71 @@ $activeModule = 'staff';
             </section>
         </main>
     </div>
+    <dialog class="staff-modal" id="status-modal">
+        <form method="post" action="<?php echo escape(app_url('admin/staff.php')); ?>">
+            <input type="hidden" name="csrf_token" value="<?php echo escape(csrf_token()); ?>">
+            <input type="hidden" name="action" value="set_status">
+            <input type="hidden" name="staff_id" id="status-id">
+            <input type="hidden" name="status" id="status-next">
+            <h3 id="status-title"></h3>
+            <p class="note" id="status-text"></p>
+            <div class="row">
+                <button class="btn" type="submit" id="status-confirm"></button>
+                <button class="btn ghost" type="button" id="status-cancel">Cancel</button>
+            </div>
+        </form>
+    </dialog>
+    <script>
+    (function () {
+        const modal = document.getElementById('status-modal');
+        document.querySelectorAll('.status-btn').forEach(function (button) {
+            button.addEventListener('click', function () {
+                const deactivate = button.dataset.next === 'inactive';
+                document.getElementById('status-id').value = button.dataset.id;
+                document.getElementById('status-next').value = button.dataset.next;
+                document.getElementById('status-title').textContent = (deactivate ? 'Deactivate ' : 'Reactivate ') + button.dataset.name + '?';
+                document.getElementById('status-text').textContent = deactivate
+                    ? 'They will no longer be able to sign in. Their order history is kept.'
+                    : 'They will be able to sign in again.';
+                document.getElementById('status-confirm').textContent = deactivate ? 'Deactivate' : 'Reactivate';
+                modal.showModal();
+            });
+        });
+        document.getElementById('status-cancel').addEventListener('click', function () { modal.close(); });
+
+        const pw = document.getElementById('password');
+        const confirmPw = document.getElementById('password_confirmation');
+        const hint = document.getElementById('pw-hint');
+        if (pw && confirmPw) {
+            function check() {
+                if (pw.value.length === 0) { hint.textContent = 'At least 12 characters.'; hint.className = 'pw-hint'; return; }
+                if (pw.value.length < 12) { hint.textContent = pw.value.length + ' / 12 characters.'; hint.className = 'pw-hint bad'; return; }
+                if (confirmPw.value !== '' && confirmPw.value !== pw.value) { hint.textContent = 'Passwords do not match.'; hint.className = 'pw-hint bad'; return; }
+                hint.textContent = confirmPw.value === pw.value ? 'Passwords match.' : 'Length is fine. Confirm the password.';
+                hint.className = 'pw-hint good';
+            }
+            pw.addEventListener('input', check);
+            confirmPw.addEventListener('input', check);
+            document.getElementById('pw-toggle').addEventListener('click', function () {
+                const show = pw.type === 'password';
+                pw.type = show ? 'text' : 'password';
+                confirmPw.type = pw.type;
+                this.textContent = show ? 'Hide' : 'Show';
+            });
+            document.getElementById('pw-generate').addEventListener('click', function () {
+                const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+                const bytes = new Uint32Array(16);
+                crypto.getRandomValues(bytes);
+                const value = Array.from(bytes, function (n) { return chars[n % chars.length]; }).join('');
+                pw.value = value;
+                confirmPw.value = value;
+                pw.type = 'text';
+                confirmPw.type = 'text';
+                document.getElementById('pw-toggle').textContent = 'Hide';
+                check();
+            });
+        }
+    }());
+    </script>
 </body>
 </html>
