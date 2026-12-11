@@ -17,8 +17,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (!csrf_token_is_valid()) {
         $errorMessage = 'Your form session expired. Refresh the page and try again.';
-    } elseif ($username === '' || preg_match('/^\d{12}$/D', $icNumber) !== 1) {
-        $errorMessage = 'Enter your username and your 12-digit IC number without dashes.';
+    } elseif ($username === '' || malaysian_ic_error($icNumber) !== null) {
+        $errorMessage = 'Enter your username and a valid 12-digit IC number without dashes.';
     } else {
         $statement = $pdo->prepare(
             "SELECT id FROM users
