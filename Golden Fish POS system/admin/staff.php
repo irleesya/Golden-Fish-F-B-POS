@@ -72,11 +72,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errors[] = 'Username is required and must be 50 characters or fewer.';
         }
 
-        if ($action === 'create' && preg_match('/^\d{12}$/D', $formIc) !== 1) {
-            $errors[] = 'IC number must be exactly 12 digits with no dashes.';
-        }
-        if ($action === 'update' && $formIc !== '' && preg_match('/^\d{12}$/D', $formIc) !== 1) {
-            $errors[] = 'IC number must be exactly 12 digits with no dashes.';
+        if ($action === 'create' || ($action === 'update' && $formIc !== '')) {
+            $icError = malaysian_ic_error($formIc);
+            if ($icError !== null) {
+                $errors[] = $icError;
+            }
         }
 
         $passwordInput = $_POST['password'] ?? '';
@@ -434,9 +434,10 @@ $activeModule = 'staff';
                         <?php endif; ?>
 
                         <label class="f" for="ic_number">IC number (12 digits, no dashes)</label>
-                        <input class="in" id="ic_number" name="ic_number" type="text" inputmode="numeric" pattern="\d{12}"
+                        <input class="in" id="ic_number" name="ic_number" type="text" inputmode="numeric" pattern="\d{12}" title="12 digits: YYMMDD, state code 01-16, then 4 digits"
                                maxlength="12" autocomplete="off" <?php echo $editingStaff === null ? 'required' : ''; ?>
                                value="<?php echo escape($formIc); ?>">
+                        <p class="pw-hint" id="ic-hint">Format YYMMDD + state code + 4 digits, e.g. 051215121119.</p>
 
                         <label class="f" for="username">Username</label>
                         <input class="in" id="username" name="username" type="text" maxlength="50" autocomplete="off" pattern="[A-Za-z0-9._\-]+" title="Letters, numbers, dots, dashes and underscores" required
@@ -648,6 +649,41 @@ $activeModule = 'staff';
                 check();
             });
         }
+    }());
+    </script>
+
+    <script>
+    (function () {
+        const states = <?php echo json_encode(malaysian_ic_states(), JSON_UNESCAPED_UNICODE); ?>;
+        const input = document.getElementById('ic_number');
+        if (!input) return;
+        const hint = document.getElementById('ic-hint');
+        const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+        function validate(value) {
+            if (!/^\d{12}$/.test(value)) return { error: 'Enter exactly 12 digits with no dashes.' };
+            const yy = +value.slice(0, 2), mm = +value.slice(2, 4), dd = +value.slice(4, 6);
+            const now = new Date();
+            let born = null;
+            [2000 + yy, 1900 + yy].some(function (year) {
+                const d = new Date(year, mm - 1, dd);
+                if (d.getFullYear() === year && d.getMonth() === mm - 1 && d.getDate() === dd && d <= now) { born = d; return true; }
+                return false;
+            });
+            if (!born) return { error: 'The first 6 digits must be a real birth date (YYMMDD), not in the future.' };
+            const state = states[value.slice(6, 8)];
+            if (!state) return { error: 'Digits 7-8 must be a Malaysian state code (01 to 16).' };
+            return { ok: dd + ' ' + months[mm - 1] + ' ' + born.getFullYear() + ' · born in ' + state };
+        }
+        function check() {
+            input.value = input.value.replace(/\D/g, '').slice(0, 12);
+            if (input.value === '') { input.setCustomValidity(''); hint.textContent = 'Format YYMMDD + state code + 4 digits, e.g. 051215121119.'; hint.className = 'pw-hint'; return; }
+            const result = validate(input.value);
+            input.setCustomValidity(result.error || '');
+            hint.textContent = result.error || result.ok;
+            hint.className = 'pw-hint ' + (result.error ? 'bad' : 'good');
+        }
+        input.addEventListener('input', check);
+        check();
     }());
     </script>
 </body>

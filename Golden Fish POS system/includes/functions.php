@@ -157,3 +157,52 @@ function member_display_id(int $memberId): string
 {
     return 'MEM-' . str_pad((string) $memberId, 6, '0', STR_PAD_LEFT);
 }
+
+/**
+ * Malaysian state codes allowed in positions 7-8 of a 12-digit IC number.
+ */
+function malaysian_ic_states(): array
+{
+    return [
+        '01' => 'Johor', '02' => 'Kedah', '03' => 'Kelantan', '04' => 'Melaka',
+        '05' => 'Negeri Sembilan', '06' => 'Pahang', '07' => 'Pulau Pinang', '08' => 'Perak',
+        '09' => 'Perlis', '10' => 'Selangor', '11' => 'Terengganu', '12' => 'Sabah',
+        '13' => 'Sarawak', '14' => 'W.P. Kuala Lumpur', '15' => 'W.P. Labuan', '16' => 'W.P. Putrajaya',
+    ];
+}
+
+/**
+ * Validates a 12-digit Malaysian IC number (YYMMDD-PB-####, no dashes).
+ * Returns null when valid, otherwise a user-facing error message.
+ */
+function malaysian_ic_error(string $ic): ?string
+{
+    if (preg_match('/^\d{12}$/D', $ic) !== 1) {
+        return 'IC number must be exactly 12 digits with no dashes.';
+    }
+
+    $yy = (int) substr($ic, 0, 2);
+    $month = (int) substr($ic, 2, 2);
+    $day = (int) substr($ic, 4, 2);
+    $today = new DateTimeImmutable('today');
+
+    // The IC only has a 2-digit year: accept it if either century gives a real, non-future date.
+    $validDate = false;
+    foreach ([2000 + $yy, 1900 + $yy] as $year) {
+        if (checkdate($month, $day, $year)
+            && new DateTimeImmutable(sprintf('%04d-%02d-%02d', $year, $month, $day)) <= $today
+        ) {
+            $validDate = true;
+            break;
+        }
+    }
+    if (!$validDate) {
+        return 'The first 6 digits must be a real birth date (YYMMDD) that is not in the future.';
+    }
+
+    if (!isset(malaysian_ic_states()[substr($ic, 6, 2)])) {
+        return 'Digits 7-8 must be a Malaysian state code (01 to 16).';
+    }
+
+    return null;
+}
