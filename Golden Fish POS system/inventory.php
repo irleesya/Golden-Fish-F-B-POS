@@ -101,7 +101,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $action = inventory_post_text('action');
-    $managerActions = ['add_item', 'update_item', 'restock', 'save_recipe', 'delete_recipe'];
+    $managerActions = ['add_item', 'update_item', 'restock', 'save_recipe', 'delete_recipe', 'update_batch_code'];
     if (in_array($action, $managerActions, true) && !$isManager) {
         http_response_code(403);
         exit('Administrator access is required for this inventory action.');
@@ -396,6 +396,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             inventory_redirect('Product inventory recipe removed.');
         }
 
+        if ($action === 'update_batch_code') {
+            $batchId = filter_var(inventory_post_text('inventory_batch_id'), FILTER_VALIDATE_INT);
+            if (!$batchId || $batchId < 1) {
+                throw new RuntimeException('Select a valid batch.');
+            }
+            $newBatchCode = inventory_post_text('batch_code');
+            if (strlen($newBatchCode) > 80) {
+                throw new RuntimeException('Batch code must be 80 characters or fewer.');
+            }
+            $confirmName = inventory_post_text('confirm_item_name');
+            $batchLookup = $pdo->prepare(
+                'SELECT b.batch_code, i.item_name
+                 FROM inventory_batches b
+                 JOIN inventory_items i ON i.inventory_item_id = b.inventory_item_id
+                 WHERE b.inventory_batch_id = ?
+                 FOR UPDATE'
+            );
+            $batchLookup->execute([(int) $batchId]);
+            $batchRow = $batchLookup->fetch();
+            if (!$batchRow) {
+                throw new RuntimeException('Batch not found.');
+            }
+            if (!hash_equals((string) $batchRow['item_name'], $confirmName)) {
+                throw new RuntimeException('Batch code not changed: the item name you typed did not match.');
+            }
+            $batchUpdate = $pdo->prepare(
+                'UPDATE inventory_batches SET batch_code = ? WHERE inventory_batch_id = ?'
+            );
+            $batchUpdate->execute([$newBatchCode !== '' ? $newBatchCode : null, (int) $batchId]);
+            $pdo->commit();
+            inventory_redirect('Batch code updated for ' . $batchRow['item_name'] . '.');
+        }
+
         throw new RuntimeException('Invalid inventory action.');
     } catch (PDOException $error) {
         if ($pdo->inTransaction()) {
@@ -434,6 +467,14 @@ $itemsStatement = $pdo->query(
      ORDER BY i.is_active DESC, i.category, i.item_name'
 );
 $items = $itemsStatement->fetchAll();
+$batchesByItem = [];
+foreach ($pdo->query(
+    'SELECT inventory_batch_id, inventory_item_id, batch_code, quantity, expiry_date
+     FROM inventory_batches
+     ORDER BY (expiry_date IS NULL), expiry_date, inventory_batch_id'
+)->fetchAll() as $batchRow) {
+    $batchesByItem[(int) $batchRow['inventory_item_id']][] = $batchRow;
+}
 $products = $pdo->query(
     'SELECT product_id, product_name, category, status FROM products ORDER BY product_name'
 )->fetchAll();
@@ -521,6 +562,24 @@ $activeModule = 'inventory';
         .inv-main td, .inv-main th { vertical-align:top; }
         .inv-main .small-note { color:var(--ink-muted); font-size:13px; }
         .inv-main .alert-note { border-left:4px solid var(--brand-orange); background:#fff4dc; padding:12px 14px; border-radius:8px; margin-bottom:16px; }
+        .inv-nav { position:sticky; top:0; z-index:5; display:flex; flex-wrap:wrap; gap:8px; margin:0 0 22px; padding:10px 0; background:var(--bg, #fff8ea); }
+        .inv-nav a { padding:7px 14px; border:1px solid var(--border-warm); border-radius:99px; background:#fff; color:var(--ink-primary); font-weight:700; font-size:14px; text-decoration:none; }
+        .inv-nav a:hover { border-color:var(--brand-red); color:var(--brand-red-dark); }
+        .inv-main section.inv-section { margin:0 0 36px; padding:24px 26px; border:1px solid var(--border-warm); border-top:5px solid var(--brand-red); border-radius:16px; background:#fff; box-shadow:0 4px 16px #5a3a0012; scroll-margin-top:70px; }
+        .inv-section-head { display:flex; align-items:center; gap:12px; margin:0 0 6px; }
+        .inv-section-head h2 { margin:0; }
+        .inv-step { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; border-radius:50%; background:var(--brand-red); color:#fff; font-weight:800; font-size:14px; }
+        .inv-section > .small-note { margin:0 0 16px; padding-bottom:14px; border-bottom:1px solid var(--border-warm); }
+        .inv-section.sec-wastage { border-top-color:var(--brand-orange, #e8890c); }
+        .inv-section.sec-recipes { border-top-color:#2f7d4f; }
+        .inv-section.sec-items { border-top-color:#2b5fa8; }
+        .inv-section.sec-history { border-top-color:#6b6359; }
+        .inv-main .batch-table { margin-top:8px; font-size:13px; }
+        .inv-main .batch-table td, .inv-main .batch-table th { padding:4px 8px; }
+        .inv-modal { border:0; border-radius:16px; padding:24px; max-width:460px; width:92%; box-shadow:0 20px 60px #0004; }
+        .inv-modal::backdrop { background:#0006; }
+        .inv-modal h3 { margin:0 0 8px; }
+        .inv-modal .confirm-name { font-weight:800; background:#f4eee0; padding:1px 6px; border-radius:6px; user-select:all; }
         @media(max-width:900px) { .inv-main { padding:18px 16px 40px; } .inv-head { align-items:flex-start; flex-direction:column; } .inv-user { text-align:left; } }
     </style>
 </head>
@@ -555,10 +614,18 @@ $activeModule = 'inventory';
             <div class="inv-stat"><span class="note">Available products missing recipes</span><b><?php echo number_format(count($missingRecipes)); ?></b></div>
         </div>
 
-        <div class="inv-grid">
+        <nav class="inv-nav" aria-label="Inventory sections">
+            <?php if ($isManager): ?><a href="#add-item">1. Add Item</a><?php endif; ?>
+            <a href="#log-wastage">2. Log Wastage</a>
+            <?php if ($isManager): ?><a href="#recipes">3. Recipes</a><?php endif; ?>
+            <a href="#items">4. Inventory Items</a>
+            <a href="#history">5. Movement History</a>
+        </nav>
+
+        <div>
             <?php if ($isManager): ?>
-                <section class="box">
-                    <h2>Add Inventory Item</h2>
+                <section class="box inv-section" id="add-item">
+                    <div class="inv-section-head"><span class="inv-step">1</span><h2>Add Inventory Item</h2></div>
                     <p class="small-note">Items start at zero unless you enter an initial batch.</p>
                     <form method="post">
                         <input type="hidden" name="csrf_token" value="<?php echo escape(csrf_token()); ?>">
@@ -602,8 +669,8 @@ $activeModule = 'inventory';
                 </section>
             <?php endif; ?>
 
-            <section class="box">
-                <h2>Log Wastage</h2>
+            <section class="box inv-section sec-wastage" id="log-wastage">
+                <div class="inv-section-head"><span class="inv-step">2</span><h2>Log Wastage</h2></div>
                 <p class="small-note">Stock is reduced from the earliest-expiring available batches first.</p>
                 <form method="post">
                     <input type="hidden" name="csrf_token" value="<?php echo escape(csrf_token()); ?>">
@@ -641,8 +708,8 @@ $activeModule = 'inventory';
         </div>
 
         <?php if ($isManager): ?>
-            <section class="box">
-                <h2>Product Recipes</h2>
+            <section class="box inv-section sec-recipes" id="recipes">
+                <div class="inv-section-head"><span class="inv-step">3</span><h2>Product Recipes</h2></div>
                 <p class="small-note">Set the quantity of each inventory item used by one product. Recipes drive stock deduction when an order is paid.</p>
                 <?php if ($products === [] || $activeItems === []): ?>
                     <p class="note">Add products and active inventory items before configuring recipes.</p>
@@ -707,8 +774,9 @@ $activeModule = 'inventory';
             </section>
         <?php endif; ?>
 
-        <section class="box">
-            <h2>Inventory Items</h2>
+        <section class="box inv-section sec-items" id="items">
+            <div class="inv-section-head"><span class="inv-step">4</span><h2>Inventory Items</h2></div>
+            <p class="small-note">Current stock per item. Use Batches to review or correct batch codes.</p>
             <div class="table-wrap">
                 <table>
                     <thead>
@@ -755,6 +823,30 @@ $activeModule = 'inventory';
                                         </details>
                                     <?php endif; ?>
                                     <details>
+                                        <summary>Batches (<?php echo count($batchesByItem[(int) $item['inventory_item_id']] ?? []); ?>)</summary>
+                                        <?php $itemBatches = $batchesByItem[(int) $item['inventory_item_id']] ?? []; ?>
+                                        <?php if ($itemBatches === []): ?>
+                                            <div class="small-note">No batches yet.</div>
+                                        <?php else: ?>
+                                            <table class="batch-table">
+                                                <thead><tr><th>Batch code</th><th>Qty</th><th>Expiry</th><th></th></tr></thead>
+                                                <tbody>
+                                                <?php foreach ($itemBatches as $batch): ?>
+                                                    <tr>
+                                                        <td><?php echo $batch['batch_code'] !== null ? escape((string) $batch['batch_code']) : '<span class="small-note">No code</span>'; ?></td>
+                                                        <td><?php echo number_format((float) $batch['quantity'], 4); ?></td>
+                                                        <td><?php echo $batch['expiry_date'] !== null ? escape((string) $batch['expiry_date']) : 'N/A'; ?></td>
+                                                        <td><button type="button" class="btn alt edit-batch-code" style="min-height:30px;padding:0 10px;font-size:12px"
+                                                            data-batch-id="<?php echo (int) $batch['inventory_batch_id']; ?>"
+                                                            data-batch-code="<?php echo escape((string) ($batch['batch_code'] ?? '')); ?>"
+                                                            data-item-name="<?php echo escape((string) $item['item_name']); ?>">Edit code</button></td>
+                                                    </tr>
+                                                <?php endforeach; ?>
+                                                </tbody>
+                                            </table>
+                                        <?php endif; ?>
+                                    </details>
+                                    <details>
                                         <summary>Edit</summary>
                                         <form method="post" class="subform">
                                             <input type="hidden" name="csrf_token" value="<?php echo escape(csrf_token()); ?>">
@@ -788,8 +880,8 @@ $activeModule = 'inventory';
             </div>
         </section>
 
-        <section class="box">
-            <h2>Stock Movement History</h2>
+        <section class="box inv-section sec-history" id="history">
+            <div class="inv-section-head"><span class="inv-step">5</span><h2>Stock Movement History</h2></div>
             <p class="small-note">The latest 100 restock, sale, void-reversal and wastage movements.</p>
             <div class="table-wrap">
                 <table>
@@ -816,5 +908,47 @@ $activeModule = 'inventory';
         </section>
     </main>
 </div>
+<?php if ($isManager): ?>
+<dialog class="inv-modal" id="batch-modal">
+    <form method="post" id="batch-form" autocomplete="off">
+        <input type="hidden" name="csrf_token" value="<?php echo escape(csrf_token()); ?>">
+        <input type="hidden" name="action" value="update_batch_code">
+        <input type="hidden" name="inventory_batch_id" id="batch-id">
+        <h3>Change batch code</h3>
+        <p class="small-note">Batch codes identify stock in the movement history. Changing one cannot be undone automatically.</p>
+        <label class="f" for="batch-new-code">New batch code (leave empty to clear)</label>
+        <input class="in" id="batch-new-code" name="batch_code" maxlength="80">
+        <label class="f" for="batch-confirm">To confirm, type <span class="confirm-name" id="batch-item-label"></span> below</label>
+        <input class="in" id="batch-confirm" name="confirm_item_name" required>
+        <div class="button-row">
+            <button class="btn" type="submit" id="batch-submit" disabled>Change batch code</button>
+            <button class="btn alt" type="button" id="batch-cancel">Cancel</button>
+        </div>
+    </form>
+</dialog>
+<script>
+(function () {
+    const modal = document.getElementById('batch-modal');
+    const confirmInput = document.getElementById('batch-confirm');
+    const submit = document.getElementById('batch-submit');
+    let expected = '';
+    document.querySelectorAll('.edit-batch-code').forEach(function (button) {
+        button.addEventListener('click', function () {
+            expected = button.dataset.itemName;
+            document.getElementById('batch-id').value = button.dataset.batchId;
+            document.getElementById('batch-new-code').value = button.dataset.batchCode;
+            document.getElementById('batch-item-label').textContent = expected;
+            confirmInput.value = '';
+            submit.disabled = true;
+            modal.showModal();
+        });
+    });
+    confirmInput.addEventListener('input', function () {
+        submit.disabled = confirmInput.value !== expected;
+    });
+    document.getElementById('batch-cancel').addEventListener('click', function () { modal.close(); });
+}());
+</script>
+<?php endif; ?>
 </body>
 </html>
