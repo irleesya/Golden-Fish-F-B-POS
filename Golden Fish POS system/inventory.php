@@ -553,7 +553,7 @@ $activeModule = 'inventory';
         .inv-main .button-row .btn { min-height:42px; }
         .inv-main details { margin-top:10px; }
         .inv-main summary { cursor:pointer; color:var(--brand-red-dark); font-weight:700; padding:6px 0; }
-        .inv-main .subform { border-top:1px solid var(--border-warm); margin-top:10px; padding-top:10px; }
+        .inv-main .subform { margin-top:8px; }
         .inv-main .status-chip { display:inline-block; padding:4px 10px; border-radius:99px; font-size:13px; font-weight:700; }
         .inv-main .status-ok { color:var(--status-ok-text); background:var(--status-ok-bg); }
         .inv-main .status-warn { color:var(--status-warn-text); background:var(--status-warn-bg); }
@@ -576,7 +576,10 @@ $activeModule = 'inventory';
         .inv-section.sec-history { border-top-color:#6b6359; }
         .inv-main .batch-table { margin-top:8px; font-size:13px; }
         .inv-main .batch-table td, .inv-main .batch-table th { padding:4px 8px; }
-        .inv-modal { border:0; border-radius:16px; padding:24px; max-width:460px; width:92%; box-shadow:0 20px 60px #0004; }
+        .inv-main .row-action { display:flex; width:100%; min-height:34px; margin:0 0 6px; padding:0 14px; font-size:13px; }
+        .inv-main td.actions-cell { min-width:130px; }
+        .inv-modal .batch-table { width:100%; }
+        .inv-modal { border:0; max-height:90vh; overflow:auto; border-radius:16px; padding:24px; max-width:460px; width:92%; box-shadow:0 20px 60px #0004; }
         .inv-modal::backdrop { background:#0006; }
         .inv-modal h3 { margin:0 0 8px; }
         .inv-modal .confirm-name { font-weight:800; background:#f4eee0; padding:1px 6px; border-radius:6px; user-select:all; }
@@ -802,10 +805,11 @@ $activeModule = 'inventory';
                             <td><?php echo $item['next_expiry'] !== null ? escape((string) $item['next_expiry']) : 'N/A'; ?></td>
                             <td><span class="status-chip <?php echo $statusClass; ?>"><?php echo $statusText; ?></span></td>
                             <?php if ($isManager): ?>
-                                <td>
+                                <td class="actions-cell">
                                     <?php if ($isActive): ?>
-                                        <details>
-                                            <summary>Restock</summary>
+                                        <button type="button" class="btn alt row-action" data-dialog="restock-<?php echo (int) $item['inventory_item_id']; ?>">Restock</button>
+                                        <dialog class="inv-modal" id="restock-<?php echo (int) $item['inventory_item_id']; ?>">
+                                            <h3>Restock &middot; <?php echo escape((string) $item['item_name']); ?></h3>
                                             <form method="post" class="subform">
                                                 <input type="hidden" name="csrf_token" value="<?php echo escape(csrf_token()); ?>">
                                                 <input type="hidden" name="action" value="restock">
@@ -820,10 +824,12 @@ $activeModule = 'inventory';
                                                 <input class="in" name="expiry_date" type="date">
                                                 <div class="button-row"><button class="btn" type="submit">Receive Stock</button></div>
                                             </form>
-                                        </details>
+                                            <div class="button-row"><button type="button" class="btn alt close-dialog">Close</button></div>
+                                        </dialog>
                                     <?php endif; ?>
-                                    <details>
-                                        <summary>Batches (<?php echo count($batchesByItem[(int) $item['inventory_item_id']] ?? []); ?>)</summary>
+                                    <button type="button" class="btn alt row-action" data-dialog="batches-<?php echo (int) $item['inventory_item_id']; ?>">Batches (<?php echo count($batchesByItem[(int) $item['inventory_item_id']] ?? []); ?>)</button>
+                                    <dialog class="inv-modal" id="batches-<?php echo (int) $item['inventory_item_id']; ?>">
+                                        <h3>Batches &middot; <?php echo escape((string) $item['item_name']); ?></h3>
                                         <?php $itemBatches = $batchesByItem[(int) $item['inventory_item_id']] ?? []; ?>
                                         <?php if ($itemBatches === []): ?>
                                             <div class="small-note">No batches yet.</div>
@@ -845,9 +851,11 @@ $activeModule = 'inventory';
                                                 </tbody>
                                             </table>
                                         <?php endif; ?>
-                                    </details>
-                                    <details>
-                                        <summary>Edit</summary>
+                                        <div class="button-row"><button type="button" class="btn alt close-dialog">Close</button></div>
+                                    </dialog>
+                                    <button type="button" class="btn alt row-action" data-dialog="edit-<?php echo (int) $item['inventory_item_id']; ?>">Edit</button>
+                                    <dialog class="inv-modal" id="edit-<?php echo (int) $item['inventory_item_id']; ?>">
+                                        <h3>Edit &middot; <?php echo escape((string) $item['item_name']); ?></h3>
                                         <form method="post" class="subform">
                                             <input type="hidden" name="csrf_token" value="<?php echo escape(csrf_token()); ?>">
                                             <input type="hidden" name="action" value="update_item">
@@ -867,7 +875,8 @@ $activeModule = 'inventory';
                                             </select>
                                             <div class="button-row"><button class="btn" type="submit">Save Changes</button></div>
                                         </form>
-                                    </details>
+                                        <div class="button-row"><button type="button" class="btn alt close-dialog">Close</button></div>
+                                    </dialog>
                                 </td>
                             <?php endif; ?>
                         </tr>
@@ -934,6 +943,8 @@ $activeModule = 'inventory';
     let expected = '';
     document.querySelectorAll('.edit-batch-code').forEach(function (button) {
         button.addEventListener('click', function () {
+            const parent = button.closest('dialog');
+            if (parent) parent.close();
             expected = button.dataset.itemName;
             document.getElementById('batch-id').value = button.dataset.batchId;
             document.getElementById('batch-new-code').value = button.dataset.batchCode;
@@ -945,6 +956,14 @@ $activeModule = 'inventory';
     });
     confirmInput.addEventListener('input', function () {
         submit.disabled = confirmInput.value !== expected;
+    });
+    document.querySelectorAll('.row-action').forEach(function (button) {
+        button.addEventListener('click', function () {
+            document.getElementById(button.dataset.dialog).showModal();
+        });
+    });
+    document.querySelectorAll('.close-dialog').forEach(function (button) {
+        button.addEventListener('click', function () { button.closest('dialog').close(); });
     });
     document.getElementById('batch-cancel').addEventListener('click', function () { modal.close(); });
 }());
