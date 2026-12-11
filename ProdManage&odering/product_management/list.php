@@ -397,6 +397,7 @@ $clearFiltersUrl = 'list.php' . ($search !== '' ? '?' . http_build_query(['searc
     </style>
     <link href="../assets/css/golden-fish-brand.css" rel="stylesheet">
     <link rel="stylesheet" href="<?php echo escape(project_url('theme.css') . '?v=4'); ?>">
+    <link rel="icon" type="image/png" href="<?php echo htmlspecialchars(project_url('ProdManage&odering/assets/brand/golden-fish-logo.png'), ENT_QUOTES, 'UTF-8'); ?>">
 </head>
 <body>
     <div class="home-app">
