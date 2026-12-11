@@ -292,3 +292,9 @@ th { color: var(--ink-muted); font-size: .85rem; }
   .home-main { overflow: visible; padding: 0; }
   .home-app { display: block; height: auto; }
 }
+
+/* Centre labels in Bootstrap-style action buttons (e.g. Proceed to Payment on Orders) */
+.btn-fish-primary, .btn-fish-secondary, .btn-fish-danger {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 44px; padding: 0 20px; text-align: center; line-height: 1.2; text-decoration: none;
+}
