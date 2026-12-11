@@ -6,7 +6,7 @@ require __DIR__ . '/../includes/bootstrap.php';
 $user = require_role($pdo, 'admin');
 
 $period = $_GET['period'] ?? 'year';
-if (!is_string($period) || !in_array($period, ['today', 'week', 'month', 'year'], true)) {
+if (!is_string($period) || !in_array($period, ['today', 'week', 'month', 'year', 'custom'], true)) {
     $period = 'month';
 }
 
@@ -24,7 +24,41 @@ if ($today === false) {
     throw new RuntimeException('The database returned an invalid date.');
 }
 
-if ($period === 'today') {
+$customError = null;
+$customFrom = '';
+$customTo = '';
+$parseDate = static function ($value) use ($today): ?DateTimeImmutable {
+    if (!is_string($value) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)) {
+        return null;
+    }
+    $date = DateTimeImmutable::createFromFormat('!Y-m-d', $value, $today->getTimezone());
+    return $date !== false && $date->format('Y-m-d') === $value ? $date : null;
+};
+if ($period === 'custom') {
+    $from = $parseDate($_GET['from'] ?? null);
+    $to = $parseDate($_GET['to'] ?? null);
+    if ($from === null || $to === null) {
+        $customError = 'Choose both a start date and an end date.';
+    } elseif ($from > $today || $to > $today) {
+        $customError = 'Future dates are not allowed. Choose today or an earlier date.';
+    } elseif ($from > $to) {
+        $customError = 'The start date cannot be after the end date.';
+    } elseif ($from->modify('+5 years') < $to) {
+        $customError = 'The date range cannot be longer than 5 years.';
+    }
+    if ($customError !== null) {
+        // Fall back to the current month so the page still renders.
+        $period = 'month';
+    } else {
+        $customFrom = $from->format('Y-m-d');
+        $customTo = $to->format('Y-m-d');
+    }
+}
+
+if ($period === 'custom') {
+    $periodStart = $from;
+    $periodLabel = $from->format('d M Y') . ' - ' . $to->format('d M Y');
+} elseif ($period === 'today') {
     $periodStart = $today;
     $periodLabel = $today->format('d M Y');
 } elseif ($period === 'week') {
@@ -37,7 +71,8 @@ if ($period === 'today') {
     $periodStart = $today->modify('first day of this month');
     $periodLabel = $today->format('F Y');
 }
-$periodEnd = $today->modify('+1 day');
+$rangeLastDay = $period === 'custom' ? $to : $today;
+$periodEnd = $rangeLastDay->modify('+1 day');
 $startDate = $periodStart->format('Y-m-d');
 $endDate = $periodEnd->format('Y-m-d');
 
@@ -53,7 +88,9 @@ $summaryStatement = $pdo->prepare(
 $summaryStatement->execute(['start_date' => $startDate, 'end_date' => $endDate]);
 $summary = $summaryStatement->fetch();
 
-$trendFormat = $period === 'year' ? '%Y-%m' : '%Y-%m-%d';
+$monthlyChart = $period === 'year'
+    || ($period === 'custom' && $periodStart->diff($rangeLastDay)->days > 120);
+$trendFormat = $monthlyChart ? '%Y-%m' : '%Y-%m-%d';
 $trendStatement = $pdo->prepare(
     "SELECT DATE_FORMAT(order_date, :date_format) AS report_period,
             COALESCE(SUM(total_amount), 0) AS revenue
@@ -76,14 +113,18 @@ foreach ($trendStatement->fetchAll() as $trendRow) {
 
 $chartPoints = [];
 $cursor = $periodStart;
-$lastChartDate = $period === 'year' ? $today->modify('first day of this month') : $today;
+if ($monthlyChart) {
+    $cursor = $cursor->modify('first day of this month');
+}
+$lastChartDate = $monthlyChart ? $rangeLastDay->modify('first day of this month') : $rangeLastDay;
 while ($cursor <= $lastChartDate) {
-    $key = $period === 'year' ? $cursor->format('Y-m') : $cursor->format('Y-m-d');
+    $key = $monthlyChart ? $cursor->format('Y-m') : $cursor->format('Y-m-d');
     $chartPoints[] = [
-        'label' => $period === 'year' ? $cursor->format('M') : $cursor->format('d M'),
+        'key' => $key,
+        'label' => $monthlyChart ? $cursor->format('M y') : $cursor->format('d M'),
         'revenue' => $trendByPeriod[$key] ?? 0.0,
     ];
-    $cursor = $period === 'year' ? $cursor->modify('first day of next month') : $cursor->modify('+1 day');
+    $cursor = $monthlyChart ? $cursor->modify('first day of next month') : $cursor->modify('+1 day');
 }
 
 $topProductStatement = $pdo->prepare(
@@ -129,7 +170,7 @@ if (($_GET['export'] ?? '') === 'csv') {
         return preg_match('/^[\s]*[=+\-@]/', $value) === 1 ? "'" . $value : $value;
     };
     header('Content-Type: text/csv; charset=utf-8');
-    header('Content-Disposition: attachment; filename="golden-fish-sales-' . $period . '.csv"');
+    header('Content-Disposition: attachment; filename="golden-fish-sales-' . ($period === 'custom' ? $customFrom . '_to_' . $customTo : $period) . '.csv"');
     $output = fopen('php://output', 'wb');
     if ($output === false) {
         throw new RuntimeException('The sales report export could not be opened.');
@@ -138,7 +179,7 @@ if (($_GET['export'] ?? '') === 'csv') {
     foreach ($chartPoints as $index => $point) {
         fputcsv($output, [
             'Sales trend',
-            $period === 'year' ? $periodStart->modify('+' . $index . ' months')->format('Y-m') : $periodStart->modify('+' . $index . ' days')->format('Y-m-d'),
+            $point['key'],
             '', '', number_format($point['revenue'], 2, '.', ''),
         ]);
     }
@@ -189,11 +230,15 @@ $periodOptions = ['today' => 'Today', 'week' => 'This Week', 'month' => 'This Mo
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title><?php echo escape($pageTitle); ?> | Golden Fish POS</title>
-    <link rel="stylesheet" href="<?php echo escape(project_url('theme.css') . '?v=3'); ?>">
+    <link rel="stylesheet" href="<?php echo escape(project_url('theme.css') . '?v=11'); ?>">
     <style>
         .period-link { text-decoration: none; }
         .report-controls { display: flex; flex-wrap: wrap; gap: 8px; }
         .report-empty { padding: 24px; text-align: center; color: var(--ink-muted); }
+        .custom-range { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 0 0 16px; }
+        .custom-range label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; }
+        .custom-range input[type=date] { min-height: 40px; padding: 0 10px; border: 1px solid var(--border-warm); border-radius: 10px; font: inherit; background: #fff; }
+        .range-error { color: #b42318; font-size: 13px; font-weight: 600; }
         .staff-note { margin: 0 0 16px; }
         #employee-performance .lr small { display: block; }
         @media print {
@@ -213,7 +258,7 @@ $periodOptions = ['today' => 'Today', 'week' => 'This Week', 'month' => 'This Mo
                     <p class="note mb-0">Paid sales trends and employee performance</p>
                 </div>
                 <div class="report-controls">
-                    <a class="btn alt sm" href="?period=<?php echo escape($period); ?>&amp;export=csv">Export CSV</a>
+                    <a class="btn alt sm" href="?period=<?php echo escape($period); ?><?php echo $period === 'custom' ? '&amp;from=' . escape($customFrom) . '&amp;to=' . escape($customTo) : ''; ?>&amp;export=csv">Export CSV</a>
                     <button class="btn sm" type="button" onclick="window.print()">Print / Save PDF</button>
                 </div>
             </header>
@@ -226,6 +271,18 @@ $periodOptions = ['today' => 'Today', 'week' => 'This Week', 'month' => 'This Mo
                 </div>
                 <span class="note"><?php echo escape($periodLabel); ?> · Paid orders only; pending and void orders are excluded.</span>
             </div>
+
+            <form method="get" class="custom-range" id="custom-range-form" novalidate>
+                <input type="hidden" name="period" value="custom">
+                <label>From
+                    <input type="date" name="from" id="range-from" value="<?php echo escape($customFrom); ?>" max="<?php echo escape($today->format('Y-m-d')); ?>" required>
+                </label>
+                <label>To
+                    <input type="date" name="to" id="range-to" value="<?php echo escape($customTo); ?>" max="<?php echo escape($today->format('Y-m-d')); ?>" required>
+                </label>
+                <button class="btn sm" type="submit">Apply custom range</button>
+                <span class="range-error" id="range-error" role="alert"><?php echo $customError !== null ? escape($customError) : ''; ?></span>
+            </form>
 
             <div class="kp">
                 <div class="k">Total Revenue<b><?php echo 'RM ' . number_format((float) $summary['revenue'], 2); ?></b></div>
@@ -280,5 +337,24 @@ $periodOptions = ['today' => 'Today', 'week' => 'This Week', 'month' => 'This Mo
             </div>
         </main>
     </div>
+<script>
+(function () {
+    const form = document.getElementById('custom-range-form');
+    const from = document.getElementById('range-from');
+    const to = document.getElementById('range-to');
+    const error = document.getElementById('range-error');
+    const today = from.max;
+    from.addEventListener('change', function () { if (from.value) to.min = from.value; });
+    if (from.value) to.min = from.value;
+    form.addEventListener('submit', function (event) {
+        let message = '';
+        if (!from.value || !to.value) message = 'Choose both a start date and an end date.';
+        else if (from.value > today || to.value > today) message = 'Future dates are not allowed. Choose today or an earlier date.';
+        else if (from.value > to.value) message = 'The start date cannot be after the end date.';
+        error.textContent = message;
+        if (message) event.preventDefault();
+    });
+}());
+</script>
 </body>
 </html>

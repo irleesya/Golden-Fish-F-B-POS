@@ -298,3 +298,4 @@ a.btn.btn-fish-primary, a.btn.btn-fish-secondary, .btn.btn-fish-primary, .btn.bt
   display: inline-flex; align-items: center; justify-content: center;
   min-height: 44px; padding: 0 20px; text-align: center; line-height: 1.2; text-decoration: none;
 }
+.btn.btn-fish-primary.proceed-pay-btn { min-height: 38px; padding: 0 16px; font-size: 14px; align-self: center; flex: 0 0 auto; }

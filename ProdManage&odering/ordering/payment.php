@@ -398,7 +398,7 @@ unset($_SESSION['ordering_flash']);
         .payment-card { max-width: 760px; margin: 32px auto; border: 1px solid var(--gold-fish-border); border-radius: 16px; background: #fff; }
         .payment-row { border: 1px solid var(--gold-fish-border); border-radius: 12px; padding: 12px; }
     </style>
-    <link rel="stylesheet" href="<?php echo escapeOutput(project_url('theme.css') . '?v=10'); ?>">
+    <link rel="stylesheet" href="<?php echo escapeOutput(project_url('theme.css') . '?v=11'); ?>">
 </head>
 <body>
     <div class="staff-page">

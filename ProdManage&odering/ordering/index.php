@@ -858,7 +858,7 @@ $maximumRedeemablePoints = min(
         }
     </style>
     <link href="../assets/css/golden-fish-brand.css?v=2" rel="stylesheet">
-    <link rel="stylesheet" href="<?php echo escapeOutput(project_url('theme.css') . '?v=10'); ?>">
+    <link rel="stylesheet" href="<?php echo escapeOutput(project_url('theme.css') . '?v=11'); ?>">
 </head>
 <body>
     <div class="staff-page">

@@ -232,7 +232,7 @@ unset($_SESSION['ordering_flash']);
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Order Management | Golden Fish F&amp;B POS</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="<?php echo escapeOutput(project_url('theme.css') . '?v=10'); ?>">
+    <link rel="stylesheet" href="<?php echo escapeOutput(project_url('theme.css') . '?v=11'); ?>">
 </head>
 <body>
     <?php if ($currentUser['role'] === 'staff'): ?>
@@ -376,7 +376,7 @@ unset($_SESSION['ordering_flash']);
                         <?php elseif (in_array($order['order_status'], ['Pending', 'Paid'], true)): ?>
                             <div class="border-top mt-3 pt-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
                                 <?php if ($order['order_status'] === 'Pending' && (float) $order['total_amount'] > 0): ?>
-                                    <a class="btn btn-fish-primary" href="payment.php?order_id=<?php echo (int) $order['order_id']; ?>">Proceed to Payment</a>
+                                    <a class="btn btn-fish-primary proceed-pay-btn" href="payment.php?order_id=<?php echo (int) $order['order_id']; ?>">Proceed to Payment</a>
                                 <?php endif; ?>
                                 <?php if ($currentUser['role'] === 'admin'): ?>
                                     <form method="POST" class="d-flex flex-wrap gap-2 ms-auto">
