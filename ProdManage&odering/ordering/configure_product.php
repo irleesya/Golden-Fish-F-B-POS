@@ -239,7 +239,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                     <?php echo $inputType === 'radio' && $isRequired ? 'required' : ''; ?>
                                 >
                                 <span class="form-check-label">
-                                    <?php echo escapeOutput((string) $value['option_value']); ?>
+                                    <?php echo escapeOutput(option_value_label((string) $group['group_name'], (string) $value['option_value'])); ?>
                                     <?php if ((float) $value['price_adjustment'] > 0): ?>
                                         <span class="text-secondary">(+ RM <?php echo number_format((float) $value['price_adjustment'], 2); ?>)</span>
                                     <?php endif; ?>

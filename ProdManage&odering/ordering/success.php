@@ -190,7 +190,7 @@ if (!is_array($receipt) || empty($receipt['order_id']) || !is_array($receipt['it
                                 <?php foreach (($item['options'] ?? []) as $option): ?>
                                     <div class="receipt-meta">
                                         <?php echo escapeOutput((string) ($option['group_name'] ?? $option['option_group_name'] ?? '')); ?>:
-                                        <?php echo escapeOutput((string) $option['option_value']); ?>
+                                        <?php echo escapeOutput(option_value_label((string) ($option['group_name'] ?? $option['option_group_name'] ?? ''), (string) $option['option_value'])); ?>
                                     </div>
                                 <?php endforeach; ?>
                             </div>

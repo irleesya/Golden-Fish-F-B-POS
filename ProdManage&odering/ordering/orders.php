@@ -319,7 +319,7 @@ unset($_SESSION['ordering_flash']);
                                         <?php foreach ($item['options'] as $option): ?>
                                             <div class="small text-secondary">
                                                 <?php echo escapeOutput((string) $option['option_group_name']); ?>:
-                                                <?php echo escapeOutput((string) $option['option_value']); ?>
+                                                <?php echo escapeOutput(option_value_label((string) $option['option_group_name'], (string) $option['option_value'])); ?>
                                                 <?php if ((float) $option['price_adjustment'] > 0): ?>
                                                     (+ RM <?php echo number_format((float) $option['price_adjustment'], 2); ?>)
                                                 <?php endif; ?>
