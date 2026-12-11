@@ -22,7 +22,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errorMessage = 'Enter your username and password.';
     } else {
         $statement = $pdo->prepare(
-            'SELECT id, username, password_hash, full_name, role
+            'SELECT id, username, password_hash, full_name, role, must_change_password
              FROM users
              WHERE username = :username AND status = :status
              LIMIT 1'
@@ -41,9 +41,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['role'] = $user['role'];
             $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 
-            $landingPath = $user['role'] === 'staff'
+            $landingPath = (int) $user['must_change_password'] === 1
+                ? app_url('change_password.php')
+                : ($user['role'] === 'staff'
                 ? project_url('ProdManage&odering/ordering/index.php')
-                : dashboard_path();
+                : dashboard_path());
             header('Location: ' . $landingPath);
             exit;
         }
@@ -66,6 +68,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <p class="eyebrow">Golden Fish POS System</p>
         <h1><?php echo escape($pageTitle); ?></h1>
         <p class="muted">Sign in with your Administrator or Staff account.</p>
+        <?php if (isset($_GET['reset'])): ?>
+            <div class="alert alert-success">Request sent. An administrator will give you a temporary password.</div>
+        <?php endif; ?>
 
         <?php if ($errorMessage !== ''): ?>
             <div class="alert alert-error"><?php echo escape($errorMessage); ?></div>
@@ -76,13 +81,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             <label for="username">Username</label>
             <input id="username" name="username" type="text" maxlength="50"
-                   autocomplete="username" required value="<?php echo escape($username); ?>">
+                   autocomplete="username" autocapitalize="none" spellcheck="false" autofocus required
+                   value="<?php echo escape($username); ?>">
 
             <label for="password">Password</label>
-            <input id="password" name="password" type="password"
-                   autocomplete="current-password" required>
+            <div class="password-field">
+                <input id="password" name="password" type="password"
+                       autocomplete="current-password" required>
+                <button class="password-toggle" type="button" id="password-toggle"
+                        aria-controls="password" aria-pressed="false">Show</button>
+            </div>
+            <p class="caps-warning" id="caps-warning" hidden>Caps Lock is on.</p>
 
-            <button class="button button-primary button-full" type="submit">Sign in</button>
+            <div class="auth-links">
+                <a href="<?php echo escape(app_url('forgot_password.php')); ?>">Forgot password?</a>
+            </div>
+
+            <button class="button button-primary button-full" type="submit" id="login-submit">Sign in</button>
         </form>
 
         <?php if ($initialSetupAvailable): ?>
@@ -92,5 +107,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </p>
         <?php endif; ?>
     </main>
+    <script>
+    (function () {
+        const password = document.getElementById('password');
+        const toggle = document.getElementById('password-toggle');
+        toggle.addEventListener('click', function () {
+            const show = password.type === 'password';
+            password.type = show ? 'text' : 'password';
+            toggle.textContent = show ? 'Hide' : 'Show';
+            toggle.setAttribute('aria-pressed', show ? 'true' : 'false');
+        });
+        password.addEventListener('keyup', function (event) {
+            document.getElementById('caps-warning').hidden = !event.getModifierState('CapsLock');
+        });
+        document.querySelector('form').addEventListener('submit', function () {
+            const button = document.getElementById('login-submit');
+            button.disabled = true;
+            button.textContent = 'Signing in...';
+        });
+    }());
+    </script>
 </body>
 </html>

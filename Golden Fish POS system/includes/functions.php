@@ -70,7 +70,7 @@ function require_authenticated_user(PDO $pdo): array
     }
 
     $statement = $pdo->prepare(
-        'SELECT id, username, full_name, role
+        'SELECT id, username, full_name, role, must_change_password
          FROM users
          WHERE id = :id AND status = :status
          LIMIT 1'
@@ -91,6 +91,14 @@ function require_authenticated_user(PDO $pdo): array
     $_SESSION['username'] = $user['username'];
     $_SESSION['full_name'] = $user['full_name'];
     $_SESSION['role'] = $user['role'];
+
+    // Accounts with a temporary password must choose their own before using the app.
+    if ((int) $user['must_change_password'] === 1
+        && !in_array(basename((string) ($_SERVER['SCRIPT_NAME'] ?? '')), ['change_password.php', 'logout.php'], true)
+    ) {
+        header('Location: ' . app_url('change_password.php'));
+        exit;
+    }
 
     return $user;
 }
