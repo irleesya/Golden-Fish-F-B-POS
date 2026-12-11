@@ -448,3 +448,61 @@ td {
         grid-column: 1 / -1;
     }
 }
+
+.password-field {
+    position: relative;
+}
+
+.password-field input {
+    padding-right: 72px;
+}
+
+.password-toggle {
+    position: absolute;
+    top: 50%;
+    right: 6px;
+    min-height: 32px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 6px;
+    background: #f1f2f4;
+    color: var(--text);
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 700;
+    line-height: 1;
+    transform: translateY(-50%);
+    cursor: pointer;
+}
+
+.password-toggle:hover {
+    background: #e4e6ea;
+}
+
+.caps-warning {
+    margin: 6px 0 0;
+    color: #92400e;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.auth-links {
+    margin-top: 12px;
+    text-align: right;
+    font-size: 0.9rem;
+}
+
+.auth-links a {
+    color: var(--orange-dark);
+    font-weight: 600;
+}
+
+.auth-page .alert-success {
+    margin-top: 0;
+}
+
+.auth-card form + .auth-links,
+.auth-card .back-link {
+    margin-top: 18px;
+    text-align: center;
+}

@@ -13,6 +13,8 @@ $editingStaff = null;
 $formFullName = '';
 $formUsername = '';
 $formStatus = 'active';
+$formIc = '';
+$tempPasswordNotice = null;
 $editingId = filter_input(INPUT_GET, 'edit', FILTER_VALIDATE_INT);
 $editingId = is_int($editingId) && $editingId > 0 ? $editingId : null;
 
@@ -21,9 +23,14 @@ if (isset($_SESSION['staff_notice']) && is_string($_SESSION['staff_notice'])) {
     unset($_SESSION['staff_notice']);
 }
 
+if (isset($_SESSION['staff_temp_password']) && is_array($_SESSION['staff_temp_password'])) {
+    $tempPasswordNotice = $_SESSION['staff_temp_password'];
+    unset($_SESSION['staff_temp_password']);
+}
+
 if ($editingId !== null) {
     $editStatement = $pdo->prepare(
-        "SELECT id, username, full_name, status
+        "SELECT id, username, full_name, status, staff_code, ic_number
          FROM users
          WHERE id = :id AND role = 'staff'
          LIMIT 1"
@@ -34,6 +41,7 @@ if ($editingId !== null) {
         $formFullName = $editingStaff['full_name'];
         $formUsername = $editingStaff['username'];
         $formStatus = $editingStaff['status'];
+        $formIc = (string) ($editingStaff['ic_number'] ?? '');
     } else {
         $editingStaff = null;
         $errors[] = 'The requested staff account was not found.';
@@ -49,6 +57,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $formFullName = is_string($formFullNameInput) ? trim($formFullNameInput) : '';
     $formUsername = is_string($formUsernameInput) ? trim($formUsernameInput) : '';
     $formStatus = is_string($formStatusInput) ? $formStatusInput : '';
+    $formIcInput = $_POST['ic_number'] ?? '';
+    $formIc = is_string($formIcInput) ? trim($formIcInput) : '';
     $submittedId = filter_input(INPUT_POST, 'staff_id', FILTER_VALIDATE_INT);
     $submittedId = is_int($submittedId) && $submittedId > 0 ? $submittedId : null;
 
@@ -60,6 +70,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if ($formUsername === '' || strlen($formUsername) > 50) {
             $errors[] = 'Username is required and must be 50 characters or fewer.';
+        }
+
+        if ($action === 'create' && preg_match('/^\d{12}$/D', $formIc) !== 1) {
+            $errors[] = 'IC number must be exactly 12 digits with no dashes.';
+        }
+        if ($action === 'update' && $formIc !== '' && preg_match('/^\d{12}$/D', $formIc) !== 1) {
+            $errors[] = 'IC number must be exactly 12 digits with no dashes.';
         }
 
         $passwordInput = $_POST['password'] ?? '';
@@ -101,25 +118,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             try {
                 if ($action === 'create') {
                     $insertStatement = $pdo->prepare(
-                        "INSERT INTO users (username, password_hash, full_name, role, status)
-                         VALUES (:username, :password_hash, :full_name, 'staff', 'active')"
+                        "INSERT INTO users (username, password_hash, full_name, role, status, ic_number, must_change_password)
+                         VALUES (:username, :password_hash, :full_name, 'staff', 'active', :ic_number, 1)"
                     );
                     $insertStatement->execute([
                         'username' => $formUsername,
                         'password_hash' => password_hash($password, PASSWORD_DEFAULT),
                         'full_name' => $formFullName,
+                        'ic_number' => $formIc,
                     ]);
-                    $_SESSION['staff_notice'] = 'Staff account created successfully.';
+                    $newStaffId = (int) $pdo->lastInsertId();
+                    $pdo->prepare('UPDATE users SET staff_code = :code WHERE id = :id')
+                        ->execute(['code' => 'GF' . str_pad((string) $newStaffId, 4, '0', STR_PAD_LEFT), 'id' => $newStaffId]);
+                    $_SESSION['staff_notice'] = 'Staff account created. They must choose a new password the first time they sign in.';
                 } else {
-                    $updateFields = 'username = :username, full_name = :full_name, status = :status';
+                    $updateFields = 'username = :username, full_name = :full_name, status = :status, ic_number = :ic_number';
                     $updateParameters = [
+                        'ic_number' => $formIc !== '' ? $formIc : null,
                         'username' => $formUsername,
                         'full_name' => $formFullName,
                         'status' => $formStatus,
                         'id' => $submittedId,
                     ];
                     if ($newPassword !== '') {
-                        $updateFields .= ', password_hash = :password_hash';
+                        $updateFields .= ', must_change_password = 1, password_hash = :password_hash';
                         $updateParameters['password_hash'] = password_hash($newPassword, PASSWORD_DEFAULT);
                     }
                     $updateStatement = $pdo->prepare(
@@ -148,7 +170,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             } catch (PDOException $exception) {
                 if (is_integrity_constraint_violation($exception)) {
-                    $errors[] = 'That username is already in use. Choose another one.';
+                    $errors[] = 'That username or IC number is already in use by another account.';
                 } else {
                     error_log('Staff account save error: ' . $exception->getMessage());
                     throw new RuntimeException('The staff account could not be saved.');
@@ -163,7 +185,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'username' => $formUsername,
                 'full_name' => $formFullName,
                 'status' => $formStatus,
+                'staff_code' => '',
+                'ic_number' => $formIc,
             ];
+        }
+    } elseif ($action === 'reset_password' || $action === 'dismiss_request') {
+        if ($submittedId === null) {
+            $errors[] = 'The staff account is invalid.';
+        } elseif ($action === 'dismiss_request') {
+            $pdo->prepare(
+                "UPDATE password_reset_requests SET status = 'dismissed', handled_by = :admin, handled_at = NOW()
+                 WHERE user_id = :id AND status = 'pending'"
+            )->execute(['admin' => (int) $admin['id'], 'id' => $submittedId]);
+            $_SESSION['staff_notice'] = 'Password reset request dismissed.';
+            header('Location: ' . app_url('admin/staff.php'));
+            exit;
+        } else {
+            $targetStatement = $pdo->prepare("SELECT full_name, username FROM users WHERE id = :id AND role = 'staff'");
+            $targetStatement->execute(['id' => $submittedId]);
+            $target = $targetStatement->fetch();
+            if ($target === false) {
+                $errors[] = 'The staff account no longer exists.';
+            } else {
+                $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+                $temporaryPassword = '';
+                for ($i = 0; $i < 14; $i++) {
+                    $temporaryPassword .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+                }
+                $pdo->prepare(
+                    "UPDATE users SET password_hash = :hash, must_change_password = 1 WHERE id = :id AND role = 'staff'"
+                )->execute(['hash' => password_hash($temporaryPassword, PASSWORD_DEFAULT), 'id' => $submittedId]);
+                $pdo->prepare(
+                    "UPDATE password_reset_requests SET status = 'completed', handled_by = :admin, handled_at = NOW()
+                     WHERE user_id = :id AND status = 'pending'"
+                )->execute(['admin' => (int) $admin['id'], 'id' => $submittedId]);
+                $_SESSION['staff_temp_password'] = [
+                    'name' => $target['full_name'],
+                    'username' => $target['username'],
+                    'password' => $temporaryPassword,
+                ];
+                header('Location: ' . app_url('admin/staff.php'));
+                exit;
+            }
         }
     } elseif ($action === 'set_status') {
         $newStatus = $formStatus === 'inactive' ? 'inactive' : 'active';
@@ -195,16 +258,17 @@ $statusFilter = is_string($statusFilterInput) && in_array($statusFilterInput, ['
     ? $statusFilterInput
     : 'all';
 $staffStatement = $pdo->prepare(
-    "SELECT u.id, u.username, u.full_name, u.status, u.created_at,
+    "SELECT u.id, u.username, u.full_name, u.status, u.created_at, u.staff_code, u.ic_number,
             COUNT(o.order_id) AS paid_orders,
             COALESCE(SUM(o.total_amount), 0) AS paid_revenue,
             MAX(o.order_date) AS last_order
      FROM users u
      LEFT JOIN orders o ON o.staff_user_id = u.id AND o.order_status = 'Paid'
      WHERE u.role = 'staff'
-       AND (:search = '' OR u.username LIKE :username_search OR u.full_name LIKE :name_search)
+       AND (:search = '' OR u.username LIKE :username_search OR u.full_name LIKE :name_search
+            OR u.staff_code LIKE :code_search OR u.ic_number LIKE :ic_search)
        AND (:status_filter = 'all' OR u.status = :status_value)
-     GROUP BY u.id, u.username, u.full_name, u.status, u.created_at
+     GROUP BY u.id, u.username, u.full_name, u.status, u.created_at, u.staff_code, u.ic_number
      ORDER BY u.status, u.full_name, u.id"
 );
 $likeSearch = '%' . $search . '%';
@@ -212,10 +276,19 @@ $staffStatement->execute([
     'search' => $search,
     'username_search' => $likeSearch,
     'name_search' => $likeSearch,
+    'code_search' => $likeSearch,
+    'ic_search' => $likeSearch,
     'status_filter' => $statusFilter,
     'status_value' => $statusFilter,
 ]);
 $staffAccounts = $staffStatement->fetchAll();
+$resetRequests = $pdo->query(
+    "SELECT r.user_id, r.requested_at, u.full_name, u.username, u.staff_code
+     FROM password_reset_requests r
+     JOIN users u ON u.id = r.user_id
+     WHERE r.status = 'pending'
+     ORDER BY r.requested_at"
+)->fetchAll();
 $totals = $pdo->query(
     "SELECT COUNT(*) AS total_staff,
             COALESCE(SUM(status = 'active'), 0) AS active_staff,
@@ -247,6 +320,10 @@ $activeModule = 'staff';
         .btn.staff-action.danger { border: 1px solid #d9a3a0; background: #fff5f4; color: #9b1c1c; }
         .btn.staff-action.ok { border: 1px solid #a8d3b5; background: #f1faf4; color: #1f6b3a; }
         .staff-actions form { margin: 0; }
+        .staff-edit-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+        .staff-edit-heading h2 { margin: 0; }
+        .btn.staff-back-button { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; min-height: 40px; padding: 0; flex: none; }
+        .staff-back-button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
         .staff-filter { margin: 0 0 14px; }
         .staff-meta { color: var(--ink-muted); font-size: 13px; }
         .pw-row { display: flex; gap: 8px; align-items: stretch; }
@@ -276,9 +353,45 @@ $activeModule = 'staff';
             <?php if ($notice !== ''): ?>
                 <div class="app-message" role="status"><?php echo escape($notice); ?></div>
             <?php endif; ?>
+            <?php if ($tempPasswordNotice !== null): ?>
+                <div class="app-message" role="status">
+                    Temporary password for <strong><?php echo escape((string) $tempPasswordNotice['name']); ?></strong>
+                    (<?php echo escape((string) $tempPasswordNotice['username']); ?>):
+                    <code id="temp-password" style="font-size:1.1em;font-weight:800;user-select:all"><?php echo escape((string) $tempPasswordNotice['password']); ?></code>
+                    <button type="button" class="btn ghost staff-action" id="copy-temp">Copy</button>
+                    <div class="staff-meta">Shown once. Give it to them securely; they must choose a new password when they sign in.</div>
+                </div>
+            <?php endif; ?>
             <?php foreach ($errors as $error): ?>
                 <div class="app-message error" role="alert"><?php echo escape($error); ?></div>
             <?php endforeach; ?>
+
+            <?php if ($resetRequests !== []): ?>
+                <section class="box" style="border-top:5px solid #e8890c">
+                    <h2>Password reset requests (<?php echo count($resetRequests); ?>)</h2>
+                    <div class="table-wrap"><table>
+                        <thead><tr><th>Staff</th><th>Staff ID</th><th>Requested</th><th>Actions</th></tr></thead>
+                        <tbody>
+                        <?php foreach ($resetRequests as $request): ?>
+                            <tr>
+                                <td><?php echo escape((string) $request['full_name']); ?><div class="staff-meta"><?php echo escape((string) $request['username']); ?></div></td>
+                                <td><?php echo escape((string) ($request['staff_code'] ?? '')); ?></td>
+                                <td><?php echo escape((string) $request['requested_at']); ?></td>
+                                <td><div class="staff-actions">
+                                    <button type="button" class="btn staff-action reset-btn" data-id="<?php echo (int) $request['user_id']; ?>" data-name="<?php echo escape((string) $request['full_name']); ?>">Issue temporary password</button>
+                                    <form method="post" action="<?php echo escape(app_url('admin/staff.php')); ?>">
+                                        <input type="hidden" name="csrf_token" value="<?php echo escape(csrf_token()); ?>">
+                                        <input type="hidden" name="action" value="dismiss_request">
+                                        <input type="hidden" name="staff_id" value="<?php echo (int) $request['user_id']; ?>">
+                                        <button class="btn ghost staff-action" type="submit">Dismiss</button>
+                                    </form>
+                                </div></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table></div>
+                </section>
+            <?php endif; ?>
 
             <div class="kp">
                 <div class="k">Staff accounts<b><?php echo (int) $totals['total_staff']; ?></b></div>
@@ -312,6 +425,18 @@ $activeModule = 'staff';
                         <label class="f" for="full_name">Full name</label>
                         <input class="in" id="full_name" name="full_name" type="text" maxlength="100" required
                                value="<?php echo escape($formFullName); ?>">
+
+                        <?php if ($editingStaff !== null && !empty($editingStaff['staff_code'])): ?>
+                            <label class="f">Staff ID</label>
+                            <input class="in" type="text" value="<?php echo escape((string) $editingStaff['staff_code']); ?>" readonly>
+                        <?php else: ?>
+                            <p class="note">A Staff ID (for example GF0007) is assigned automatically.</p>
+                        <?php endif; ?>
+
+                        <label class="f" for="ic_number">IC number (12 digits, no dashes)</label>
+                        <input class="in" id="ic_number" name="ic_number" type="text" inputmode="numeric" pattern="\d{12}"
+                               maxlength="12" autocomplete="off" <?php echo $editingStaff === null ? 'required' : ''; ?>
+                               value="<?php echo escape($formIc); ?>">
 
                         <label class="f" for="username">Username</label>
                         <input class="in" id="username" name="username" type="text" maxlength="50" autocomplete="off" pattern="[A-Za-z0-9._\-]+" title="Letters, numbers, dots, dashes and underscores" required
@@ -360,7 +485,7 @@ $activeModule = 'staff';
                     <section class="box">
                         <h2>Search Staff</h2>
                         <form class="staff-search" method="get" action="<?php echo escape(app_url('admin/staff.php')); ?>">
-                            <label class="f" for="search">Name or username</label>
+                            <label class="f" for="search">Name, username, staff ID or IC</label>
                             <input class="in" id="search" name="search" type="search" value="<?php echo escape($search); ?>">
                             <?php if ($statusFilter !== 'all'): ?>
                                 <input type="hidden" name="status" value="<?php echo escape($statusFilter); ?>">
@@ -385,8 +510,10 @@ $activeModule = 'staff';
                     <table>
                         <thead>
                             <tr>
+                                <th>Staff ID</th>
                                 <th>Full Name</th>
                                 <th>Username</th>
+                                <th>IC number</th>
                                 <th>Status</th>
                                 <th>Paid orders</th>
                                 <th>Last order</th>
@@ -396,12 +523,14 @@ $activeModule = 'staff';
                         </thead>
                         <tbody>
                             <?php if ($staffAccounts === []): ?>
-                                <tr><td colspan="7" class="empty-state"><?php echo $search !== '' || $statusFilter !== 'all' ? 'No staff accounts match your search or filter.' : 'No staff accounts yet. Create the first one above.'; ?></td></tr>
+                                <tr><td colspan="9" class="empty-state"><?php echo $search !== '' || $statusFilter !== 'all' ? 'No staff accounts match your search or filter.' : 'No staff accounts yet. Create the first one above.'; ?></td></tr>
                             <?php else: ?>
                                 <?php foreach ($staffAccounts as $staff): ?>
                                     <tr>
+                                        <td><strong><?php echo escape((string) ($staff['staff_code'] ?? '')); ?></strong></td>
                                         <td><?php echo escape($staff['full_name']); ?></td>
                                         <td><?php echo escape($staff['username']); ?></td>
+                                        <td><?php echo $staff['ic_number'] !== null ? escape(str_repeat('•', 8) . substr((string) $staff['ic_number'], -4)) : '<span class="staff-meta">Not set</span>'; ?></td>
                                         <td><span class="tg <?php echo $staff['status'] === 'active' ? 't-ok' : 't-bd'; ?>"><?php echo escape(ucfirst($staff['status'])); ?></span></td>
                                         <td><?php echo number_format((int) $staff['paid_orders']); ?><div class="staff-meta">RM <?php echo number_format((float) $staff['paid_revenue'], 2); ?></div></td>
                                         <td><?php echo $staff['last_order'] !== null ? escape((string) $staff['last_order']) : '<span class="staff-meta">No orders yet</span>'; ?></td>
@@ -409,6 +538,7 @@ $activeModule = 'staff';
                                         <td>
                                             <div class="staff-actions">
                                             <a class="btn ghost staff-action" href="<?php echo escape(app_url('admin/staff.php?edit=' . (int) $staff['id'])); ?>">Edit</a>
+                                            <button type="button" class="btn ghost staff-action reset-btn" data-id="<?php echo (int) $staff['id']; ?>" data-name="<?php echo escape((string) $staff['full_name']); ?>">Reset password</button>
                                             <?php $isActiveStaff = $staff['status'] === 'active'; ?>
                                             <button type="button" class="btn staff-action <?php echo $isActiveStaff ? 'danger' : 'ok'; ?> status-btn"
                                                     data-id="<?php echo (int) $staff['id']; ?>"
@@ -439,8 +569,37 @@ $activeModule = 'staff';
             </div>
         </form>
     </dialog>
+    <dialog class="staff-modal" id="reset-modal">
+        <form method="post" action="<?php echo escape(app_url('admin/staff.php')); ?>">
+            <input type="hidden" name="csrf_token" value="<?php echo escape(csrf_token()); ?>">
+            <input type="hidden" name="action" value="reset_password">
+            <input type="hidden" name="staff_id" id="reset-id">
+            <h3 id="reset-title"></h3>
+            <p class="note">This replaces their password with a temporary one, shown to you once. They must choose a new password when they next sign in.</p>
+            <div class="row">
+                <button class="btn" type="submit">Reset password</button>
+                <button class="btn ghost" type="button" id="reset-cancel">Cancel</button>
+            </div>
+        </form>
+    </dialog>
     <script>
     (function () {
+        const resetModal = document.getElementById('reset-modal');
+        document.querySelectorAll('.reset-btn').forEach(function (button) {
+            button.addEventListener('click', function () {
+                document.getElementById('reset-id').value = button.dataset.id;
+                document.getElementById('reset-title').textContent = 'Reset password for ' + button.dataset.name + '?';
+                resetModal.showModal();
+            });
+        });
+        document.getElementById('reset-cancel').addEventListener('click', function () { resetModal.close(); });
+        const copyButton = document.getElementById('copy-temp');
+        if (copyButton) {
+            copyButton.addEventListener('click', function () {
+                navigator.clipboard.writeText(document.getElementById('temp-password').textContent);
+                copyButton.textContent = 'Copied';
+            });
+        }
         const modal = document.getElementById('status-modal');
         document.querySelectorAll('.status-btn').forEach(function (button) {
             button.addEventListener('click', function () {

@@ -8,6 +8,7 @@ $user = require_authenticated_user($pdo);
 $pageTitle = 'Change Password';
 $errors = [];
 $successMessage = '';
+$mustChange = (int) $user['must_change_password'] === 1;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $currentPasswordInput = $_POST['current_password'] ?? '';
@@ -43,7 +44,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errors[] = 'Choose a new password different from your current password.';
         } else {
             $updateStatement = $pdo->prepare(
-                'UPDATE users SET password_hash = :password_hash WHERE id = :id AND status = :status'
+                'UPDATE users SET password_hash = :password_hash, must_change_password = 0
+                 WHERE id = :id AND status = :status'
             );
             $updateStatement->execute([
                 'password_hash' => password_hash($newPassword, PASSWORD_DEFAULT),
@@ -54,6 +56,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             session_regenerate_id(true);
             $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
             $successMessage = 'Your password has been changed successfully.';
+            $mustChange = false;
         }
     }
 }
@@ -85,6 +88,9 @@ $activeModule = 'password';
                 <?php if ($successMessage !== ''): ?>
                     <div class="app-message" role="status"><?php echo escape($successMessage); ?></div>
                 <?php endif; ?>
+                <?php if ($mustChange): ?>
+                    <div class="app-message" role="status">Your password was reset by an administrator. Choose a new password to continue.</div>
+                <?php endif; ?>
                 <?php foreach ($errors as $error): ?>
                     <div class="app-message error" role="alert"><?php echo escape($error); ?></div>
                 <?php endforeach; ?>
@@ -100,10 +106,21 @@ $activeModule = 'password';
                     <label class="f" for="password_confirmation">Confirm new password</label>
                     <input class="in" id="password_confirmation" name="password_confirmation" type="password"
                            minlength="12" maxlength="72" autocomplete="new-password" required>
+                    <label class="f" style="display:flex;gap:8px;align-items:center;font-weight:600">
+                        <input type="checkbox" id="show-passwords" style="width:auto;min-height:0"> Show passwords
+                    </label>
                     <button class="btn" type="submit">Change Password</button>
                 </form>
             </section>
         </main>
     </div>
+<script>
+document.getElementById('show-passwords').addEventListener('change', function () {
+    document.querySelectorAll('.password-form input[type=password], .password-form input[data-pw]').forEach(function (input) {
+        input.type = this.checked ? 'text' : 'password';
+        input.setAttribute('data-pw', '1');
+    }, this);
+});
+</script>
 </body>
 </html>
