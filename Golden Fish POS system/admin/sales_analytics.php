@@ -247,6 +247,7 @@ $periodOptions = ['today' => 'Today', 'week' => 'This Week', 'month' => 'This Mo
             .home-app { display: block; height: auto; }
         }
     </style>
+    <link rel="icon" type="image/png" href="<?php echo htmlspecialchars(project_url('ProdManage&odering/assets/brand/golden-fish-logo.png'), ENT_QUOTES, 'UTF-8'); ?>">
 </head>
 <body>
     <div class="home-app">

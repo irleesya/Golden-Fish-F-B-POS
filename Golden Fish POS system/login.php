@@ -59,6 +59,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?php echo escape($pageTitle); ?> | Golden Fish POS System</title>
     <link rel="stylesheet" href="<?php echo escape(app_url('assets/css/style.css')); ?>">
+    <link rel="icon" type="image/png" href="<?php echo htmlspecialchars(project_url('ProdManage&odering/assets/brand/golden-fish-logo.png'), ENT_QUOTES, 'UTF-8'); ?>">
 </head>
 <body class="auth-page">
     <main class="auth-card">
