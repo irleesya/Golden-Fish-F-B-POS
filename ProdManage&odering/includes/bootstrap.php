@@ -10,7 +10,7 @@ function require_staff_ordering(): void
 {
     global $currentUser;
 
-    if ($currentUser['role'] !== 'staff') {
+    if (!in_array($currentUser['role'], ['staff', 'admin'], true)) {
         http_response_code(403);
         exit('Ordering is available to staff accounts only.');
     }
