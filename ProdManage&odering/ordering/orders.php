@@ -247,7 +247,11 @@ unset($_SESSION['ordering_flash']);
         <header class="home-header">
             <div>
                 <h1>Order Management</h1>
-                <p class="note mb-0">Review pending, paid and void orders.</p>
+                <p class="note mb-0">
+                    <?php echo $currentUser['role'] === 'staff'
+                        ? 'Browse pending, paid and void order records.'
+                        : 'Review pending, paid and void orders.'; ?>
+                </p>
             </div>
         </header>
 
@@ -374,20 +378,16 @@ unset($_SESSION['ordering_flash']);
                                     <div class="mt-1">Payment records are retained. Any refund must be processed outside this system.</div>
                                 <?php endif; ?>
                             </div>
-                        <?php elseif (in_array($order['order_status'], ['Pending', 'Paid'], true)): ?>
+                        <?php elseif ($currentUser['role'] === 'admin'
+                            && in_array($order['order_status'], ['Pending', 'Paid'], true)): ?>
                             <div class="border-top mt-3 pt-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
-                                <?php if ($order['order_status'] === 'Pending' && (float) $order['total_amount'] > 0): ?>
-                                    <a class="btn btn-fish-primary proceed-pay-btn" href="payment.php?order_id=<?php echo (int) $order['order_id']; ?>">Proceed to Payment</a>
-                                <?php endif; ?>
-                                <?php if ($currentUser['role'] === 'admin'): ?>
-                                    <form method="POST" class="d-flex flex-wrap gap-2 ms-auto">
-                                        <input type="hidden" name="csrf_token" value="<?php echo escapeOutput($_SESSION['ordering_csrf_token']); ?>">
-                                        <input type="hidden" name="action" value="void_order">
-                                        <input type="hidden" name="order_id" value="<?php echo (int) $order['order_id']; ?>">
-                                        <input class="form-control" name="void_reason" maxlength="500" required placeholder="Reason for voiding this order">
-                                        <button class="btn btn-fish-danger" type="submit">Void Order</button>
-                                    </form>
-                                <?php endif; ?>
+                                <form method="POST" class="d-flex flex-wrap gap-2 ms-auto">
+                                    <input type="hidden" name="csrf_token" value="<?php echo escapeOutput($_SESSION['ordering_csrf_token']); ?>">
+                                    <input type="hidden" name="action" value="void_order">
+                                    <input type="hidden" name="order_id" value="<?php echo (int) $order['order_id']; ?>">
+                                    <input class="form-control" name="void_reason" maxlength="500" required placeholder="Reason for voiding this order">
+                                    <button class="btn btn-fish-danger" type="submit">Void Order</button>
+                                </form>
                             </div>
                             <?php if ($currentUser['role'] === 'admin' && $order['order_status'] === 'Paid'): ?>
                                 <div class="small text-secondary text-end mt-2">
