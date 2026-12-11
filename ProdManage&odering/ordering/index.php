@@ -10,7 +10,7 @@ function escapeOutput(string $value): string
     return htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
 }
 
-function redirectToCatalog(): void
+function redirectToCatalog(?string $memberSearch = null): void
 {
     $searchValue = $_POST['return_search'] ?? '';
     $categoryValue = $_POST['return_category'] ?? '';
@@ -24,6 +24,10 @@ function redirectToCatalog(): void
 
     if (in_array($category, ['Milk Tea', 'Waffle', 'Popcorn', 'Other'], true)) {
         $query['category'] = $category;
+    }
+
+    if ($memberSearch !== null && $memberSearch !== '') {
+        $query['member_search'] = $memberSearch;
     }
 
     $url = 'index.php';
@@ -86,7 +90,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $cartKey = is_string($cartKeyValue) ? $cartKeyValue : '';
     $message = '';
 
-    if ($action === 'select_member') {
+    if ($action === 'find_member') {
+        $memberSearchValue = $_POST['member_search'] ?? '';
+        $memberSearch = is_string($memberSearchValue) ? trim($memberSearchValue) : '';
+        $normalizedPhone = normalize_malaysian_mobile($memberSearch);
+
+        if ($normalizedPhone !== null) {
+            $memberStatement = $pdo->prepare(
+                "SELECT id FROM members
+                 WHERE phone_number = ? AND status = 'active'
+                 LIMIT 1"
+            );
+            $memberStatement->execute([$normalizedPhone]);
+            $memberId = $memberStatement->fetchColumn();
+
+            if ($memberId !== false) {
+                $_SESSION['ordering_member_id'] = (int) $memberId;
+                $_SESSION['ordering_flash'] = [
+                    'type' => 'success',
+                    'message' => 'Member linked to this order.'
+                ];
+                redirectToCatalog($memberSearch);
+            }
+        }
+
+        redirectToCatalog($memberSearch);
+    } elseif ($action === 'select_member') {
         $memberId = filter_var($_POST['member_id'] ?? null, FILTER_VALIDATE_INT);
         if (!$memberId || $memberId < 1) {
             $_SESSION['ordering_flash'] = [
@@ -911,9 +940,11 @@ $maximumRedeemablePoints = min(
                             <p class="small text-secondary mb-2">Optional: find a registered member to link to this order.</p>
                         <?php endif; ?>
 
-                        <form action="index.php" method="GET" class="row g-2 align-items-end">
-                            <input type="hidden" name="search" value="<?php echo escapeOutput($search); ?>">
-                            <input type="hidden" name="category" value="<?php echo escapeOutput($category); ?>">
+                        <form action="index.php" method="POST" class="row g-2 align-items-end">
+                            <input type="hidden" name="csrf_token" value="<?php echo escapeOutput($_SESSION['ordering_csrf_token']); ?>">
+                            <input type="hidden" name="action" value="find_member">
+                            <input type="hidden" name="return_search" value="<?php echo escapeOutput($search); ?>">
+                            <input type="hidden" name="return_category" value="<?php echo escapeOutput($category); ?>">
                             <div class="col">
                                 <label for="member_search" class="form-label small fw-semibold">Search by name or phone number</label>
                                 <input id="member_search" type="search" class="form-control" name="member_search"
