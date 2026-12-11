@@ -374,7 +374,7 @@ unset($_SESSION['ordering_flash']);
                                 <?php endif; ?>
                             </div>
                         <?php elseif (in_array($order['order_status'], ['Pending', 'Paid'], true)): ?>
-                            <div class="border-top mt-3 pt-3 d-flex flex-wrap justify-content-between gap-2">
+                            <div class="border-top mt-3 pt-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
                                 <?php if ($order['order_status'] === 'Pending' && (float) $order['total_amount'] > 0): ?>
                                     <a class="btn btn-fish-primary" href="payment.php?order_id=<?php echo (int) $order['order_id']; ?>">Proceed to Payment</a>
                                 <?php endif; ?>
