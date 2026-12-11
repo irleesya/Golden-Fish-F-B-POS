@@ -10,7 +10,7 @@ function escapeOutput(string $value): string
     return htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
 }
 
-function redirectToCatalog(?string $memberSearch = null): void
+function redirectToCatalog(): void
 {
     $searchValue = $_POST['return_search'] ?? '';
     $categoryValue = $_POST['return_category'] ?? '';
@@ -24,10 +24,6 @@ function redirectToCatalog(?string $memberSearch = null): void
 
     if (in_array($category, ['Milk Tea', 'Waffle', 'Popcorn', 'Other'], true)) {
         $query['category'] = $category;
-    }
-
-    if ($memberSearch !== null && $memberSearch !== '') {
-        $query['member_search'] = $memberSearch;
     }
 
     $url = 'index.php';
@@ -95,6 +91,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $memberSearch = is_string($memberSearchValue) ? trim($memberSearchValue) : '';
         $normalizedPhone = normalize_malaysian_mobile($memberSearch);
 
+        if ($normalizedPhone === null) {
+            $_SESSION['ordering_flash'] = [
+                'type' => 'danger',
+                'message' => 'Enter a valid Malaysian phone number.'
+            ];
+            redirectToCatalog();
+        }
+
         if ($normalizedPhone !== null) {
             $memberStatement = $pdo->prepare(
                 "SELECT id FROM members
@@ -110,36 +114,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'type' => 'success',
                     'message' => 'Member linked to this order.'
                 ];
-                redirectToCatalog($memberSearch);
+                redirectToCatalog();
             }
         }
 
-        redirectToCatalog($memberSearch);
-    } elseif ($action === 'select_member') {
-        $memberId = filter_var($_POST['member_id'] ?? null, FILTER_VALIDATE_INT);
-        if (!$memberId || $memberId < 1) {
-            $_SESSION['ordering_flash'] = [
-                'type' => 'danger',
-                'message' => 'Please select a valid member.'
-            ];
-        } else {
-            $memberStatement = $pdo->prepare(
-                "SELECT id FROM members WHERE id = ? AND status = 'active'"
-            );
-            $memberStatement->execute([$memberId]);
-            if (!$memberStatement->fetchColumn()) {
-                $_SESSION['ordering_flash'] = [
-                    'type' => 'danger',
-                    'message' => 'This member is no longer active.'
-                ];
-            } else {
-                $_SESSION['ordering_member_id'] = (int) $memberId;
-                $_SESSION['ordering_flash'] = [
-                    'type' => 'success',
-                    'message' => 'Member selected for this order.'
-                ];
-            }
-        }
+        $_SESSION['ordering_flash'] = [
+            'type' => 'danger',
+            'message' => 'No active member matched this phone number.'
+        ];
         redirectToCatalog();
     } elseif ($action === 'clear_member') {
         unset($_SESSION['ordering_member_id']);
@@ -208,8 +190,6 @@ $searchValue = $_GET['search'] ?? '';
 $categoryValue = $_GET['category'] ?? '';
 $search = is_string($searchValue) ? trim($searchValue) : '';
 $category = is_string($categoryValue) ? trim($categoryValue) : '';
-$memberSearchValue = $_GET['member_search'] ?? '';
-$memberSearch = is_string($memberSearchValue) ? trim($memberSearchValue) : '';
 $categories = [
     '' => 'All',
     'Milk Tea' => 'Milk Tea',
@@ -217,21 +197,6 @@ $categories = [
     'Popcorn' => 'Popcorn',
     'Other' => 'Other'
 ];
-
-$memberLookupResults = [];
-if ($memberSearch !== '') {
-    $memberSearchStatement = $pdo->prepare(
-        "SELECT id, full_name, phone_number
-         FROM members
-         WHERE status = 'active'
-           AND (phone_number LIKE ? OR full_name LIKE ?)
-         ORDER BY full_name, phone_number
-         LIMIT 20"
-    );
-    $memberSearchTerm = '%' . $memberSearch . '%';
-    $memberSearchStatement->execute([$memberSearchTerm, $memberSearchTerm]);
-    $memberLookupResults = $memberSearchStatement->fetchAll();
-}
 
 $selectedMember = false;
 $selectedMemberId = filter_var($_SESSION['ordering_member_id'] ?? null, FILTER_VALIDATE_INT);
@@ -946,45 +911,14 @@ $maximumRedeemablePoints = min(
                             <input type="hidden" name="return_search" value="<?php echo escapeOutput($search); ?>">
                             <input type="hidden" name="return_category" value="<?php echo escapeOutput($category); ?>">
                             <div class="col">
-                                <label for="member_search" class="form-label small fw-semibold">Search by name or phone number</label>
+                                <label for="member_search" class="form-label small fw-semibold">Customer phone number</label>
                                 <input id="member_search" type="search" class="form-control" name="member_search"
-                                       value="<?php echo escapeOutput($memberSearch); ?>" placeholder="Enter member name or phone number">
+                                       placeholder="Enter customer phone number">
                             </div>
                             <div class="col-auto d-grid">
                                 <button type="submit" class="btn btn-fish-secondary">Find Member</button>
                             </div>
                         </form>
-                        <?php if ($memberSearch !== ''): ?>
-                            <?php if ($memberLookupResults === []): ?>
-                                <p class="small text-secondary mt-2 mb-0">No active members matched that search.</p>
-                            <?php else: ?>
-                                <form action="index.php" method="POST" class="row g-2 align-items-end mt-1">
-                                    <input type="hidden" name="csrf_token" value="<?php echo escapeOutput($_SESSION['ordering_csrf_token']); ?>">
-                                    <input type="hidden" name="action" value="select_member">
-                                    <input type="hidden" name="return_search" value="<?php echo escapeOutput($search); ?>">
-                                    <input type="hidden" name="return_category" value="<?php echo escapeOutput($category); ?>">
-                                    <div class="col">
-                                        <label for="member_id" class="form-label small fw-semibold">Matching Members</label>
-                                        <select id="member_id" name="member_id" class="form-select" required>
-                                            <option value="">Select a member</option>
-                                            <?php foreach ($memberLookupResults as $member): ?>
-                                                <?php
-                                                $memberName = trim((string) ($member['full_name'] ?? ''));
-                                                $memberLabel = ($memberName !== '' ? $memberName . ' · ' : '')
-                                                    . $member['phone_number']
-                                                    . ' · MEM-' . str_pad((string) $member['id'], 6, '0', STR_PAD_LEFT);
-                                                ?>
-                                                <option value="<?php echo (int) $member['id']; ?>"><?php echo escapeOutput($memberLabel); ?></option>
-                                            <?php endforeach; ?>
-                                        </select>
-                                    </div>
-                                    <div class="col-auto d-grid">
-                                        <button type="submit" class="btn btn-fish-primary">Select Member</button>
-                                    </div>
-                                </form>
-                            <?php endif; ?>
-                        <?php endif; ?>
-
                     </div>
 
                     <form action="index.php" method="GET" class="row g-2 mb-3">
