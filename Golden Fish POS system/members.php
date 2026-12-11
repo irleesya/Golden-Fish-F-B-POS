@@ -145,7 +145,7 @@ $registerSectionOpen = ($_GET['register'] ?? '') === '1'
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?php echo escape($pageTitle); ?> | Golden Fish POS System</title>
     <link rel="stylesheet" href="<?php echo escape(project_url('theme.css') . '?v=10'); ?>">
-    <link rel="icon" type="image/png" href="<?php echo htmlspecialchars(project_url('ProdManage&odering/assets/brand/golden-fish-logo.png'), ENT_QUOTES, 'UTF-8'); ?>">
+    <link rel="icon" type="image/png" href="<?php echo htmlspecialchars(project_url('ProdManage&odering/assets/brand/golden-fish-favicon.png'), ENT_QUOTES, 'UTF-8'); ?>">
 </head>
 <body>
     <?php if ($user['role'] === 'staff'): ?>
