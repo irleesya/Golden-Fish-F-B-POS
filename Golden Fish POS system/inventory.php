@@ -44,12 +44,6 @@ require __DIR__ . '/includes/inventory_header.php';
     <div class="inv-stat"><span class="note">Low or out of usable stock</span><b><?php echo number_format($lowStockCount); ?></b></div>
     <div class="inv-stat"><span class="note">Available products missing recipes</span><b><?php echo number_format(count($missingRecipes)); ?></b></div>
 </div>
-<div class="button-row" style="margin:0 0 20px">
-    <a class="btn" href="<?php echo escape(project_url('Golden Fish POS system/inventory_add.php')); ?>">Add Item</a>
-    <a class="btn" href="<?php echo escape(project_url('Golden Fish POS system/inventory_wastage.php')); ?>">Log Wastage</a>
-    <a class="btn" href="<?php echo escape(project_url('Golden Fish POS system/inventory_recipes.php')); ?>">Recipes</a>
-    <a class="btn" href="<?php echo escape(project_url('Golden Fish POS system/inventory_history.php')); ?>">Movement History</a>
-</div>
         <section class="box inv-section sec-items" id="items">
             <div class="inv-section-head"><h2>Inventory Items</h2></div>
             <p class="small-note">Current stock per item. Batch codes are permanent identifiers and cannot be edited.</p>
