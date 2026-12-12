@@ -154,7 +154,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         );
                         $existsStatement->execute(['id' => $submittedId]);
                         if ((int) $existsStatement->fetchColumn() === 0) {
-                            $errors[] = 'The staff account no longer exists.';
+                            $errors[] = 'This staff member has no pending password reset request.';
                         }
                     }
                     if ($errors === []) {
@@ -201,7 +201,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             header('Location: ' . app_url('admin/staff.php'));
             exit;
         } else {
-            $targetStatement = $pdo->prepare("SELECT full_name, username FROM users WHERE id = :id AND role = 'staff'");
+            $targetStatement = $pdo->prepare(
+                "SELECT u.full_name, u.username FROM users u
+                 WHERE u.id = :id AND u.role = 'staff'
+                   AND EXISTS (SELECT 1 FROM password_reset_requests r WHERE r.user_id = u.id AND r.status = 'pending')"
+            );
             $targetStatement->execute(['id' => $submittedId]);
             $target = $targetStatement->fetch();
             if ($target === false) {
@@ -539,7 +543,6 @@ $activeModule = 'staff';
                                         <td>
                                             <div class="staff-actions">
                                             <a class="btn ghost staff-action" href="<?php echo escape(app_url('admin/staff.php?edit=' . (int) $staff['id'])); ?>">Edit</a>
-                                            <button type="button" class="btn ghost staff-action reset-btn" data-id="<?php echo (int) $staff['id']; ?>" data-name="<?php echo escape((string) $staff['full_name']); ?>">Reset password</button>
                                             <?php $isActiveStaff = $staff['status'] === 'active'; ?>
                                             <button type="button" class="btn staff-action <?php echo $isActiveStaff ? 'danger' : 'ok'; ?> status-btn"
                                                     data-id="<?php echo (int) $staff['id']; ?>"
