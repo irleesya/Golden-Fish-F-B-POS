@@ -1,20 +1,39 @@
-# 🐟 Golden Fish F&B POS System
+```
+# README — Golden Fish F&B POS System
 
-A touch-friendly POS and branch operations system for JJ Golden Fish Food Supply Sdn Bhd. The integrated PHP modules run on XAMPP with MySQL and share the `goldenfish_db` database.
-
----
-
-## 📋 Overview & Objectives
-
-The repository combines several modules at different completion stages:
-* **Administrators:** Manage staff and products, review members and orders, and view database-backed paid sales and employee attribution.
-* **Service Staff & Cashiers:** Use the PHP ordering and payment workflow.
-* **Inventory and wastage:** Inventory items, stock batches, recipes and movements are stored in MySQL. Configured recipes are deducted at payment and restored when an authorized administrator voids a paid order.
-* **Member loyalty:** Registered members can earn and redeem points through the live ordering and payment workflow.
+This document explains how to set up, configure, and run the **Golden Fish F&B POS System** for JJ Golden Fish Food Supply Sdn Bhd on a local XAMPP environment or access the live deployment. The system is a web-based Point of Sale (POS) and branch operations application developed with PHP, HTML, CSS, JavaScript, and MySQL (`goldenfish_db`).
 
 ---
 
-## 🗂️ Project Structure
+## 1. Project Overview
+
+The **Golden Fish F&B POS System** is a browser-based POS and branch operations platform supporting menu/product management, ordering and payments, loyalty point tracking, inventory and wastage management, staff account registration and access control, and sales analytics reporting.
+
+* **Course / Subject:** AMCS2194 Mini Project (Diploma in Software Engineering, TAR UMT)
+* **Developers:**
+  * Irleesya Erza Binti Runzee @ Syamree (25SMD05589) — Inventory Management, Staff Registration, Sales Analytics Dashboard
+  * Eddie Tang Yong Kong — Product Management, Ordering Module, Loyalty Points
+  * Au Ka Chuin (25SMD04117) — Authentication & Access Control, Member Registration, Employee Sales Performance
+* **Database Name:** `goldenfish_db`
+* **Live Deployment:** Railway (`golden-fish-f-b-pos-production.up.railway.app`)
+
+---
+
+## 2. Requirements and Dependencies
+
+| Software / Component | Requirement |
+| :--- | :--- |
+| **Operating System** | Windows 10 or 11 (or macOS / Linux supported by XAMPP) |
+| **XAMPP** | PHP 8.x with PDO / MySQL support, Apache, MySQL/MariaDB, phpMyAdmin |
+| **Web Browser** | Modern browser such as Google Chrome, Microsoft Edge, or Mozilla Firefox |
+| **Code Editor (Optional)** | Visual Studio Code |
+| **Version Control / Containers (Optional)** | Git, GitHub, or Docker |
+
+No Composer, Node.js, external API keys, or third-party paid dependencies are required for local XAMPP execution once the project files and XAMPP are downloaded.
+
+---
+
+## 3. Project Package
 
 ```text
 golden-fish-pos/
@@ -23,46 +42,92 @@ golden-fish-pos/
 ├── theme.css               # Shared browser UI theme
 ├── app.js                  # Browser demo navigation and rendering
 ├── views-analytics.js      # Routes analytics/performance screens to the live PHP report
-├── Golden Fish POS system/ # Au authentication, member and staff modules
-├── ProdManage&odering/     # Eddie product, ordering, payment and void modules
-├── config/database.php     # Shared MySQL connection
-└── database/schema.sql     # Canonical unified schema
+├── Golden Fish POS system/ # Authentication, member, staff, inventory & sales analytics modules
+├── ProdManage&odering/     # Product management, ordering, payment & void modules
+├── config/database.php     # Shared MySQL/PDO database connection
+└── database/
+    ├── schema.sql          # Canonical structure-only schema
+    ├── add_member_loyalty.sql
+    └── add_inventory_management.sql
+
 ```
 
----
-
-## 🧩 Team Module Ownership & Integration
-
-The repository includes a live PHP/MySQL application and a separate browser demo. Most screens inside the browser demo still persist sample state in `localStorage`; use the PHP navigation for live business data.
-
-| Module Scope | Developer | Primary Files | Database Entities Covered |
-| :--- | :--- | :--- | :--- |
-| **Authentication, staff accounts & member registration** | Au | `Golden Fish POS system/` | `users`, `members` |
-| **Product management, ordering, payment & void** | Eddie | `ProdManage&odering/` | `products`, `orders`, `order_items`, `order_payments`, `orders.member_id`, option and loyalty tables |
-| **Inventory & wastage; sales analytics** | Irleesya | `Golden Fish POS system/inventory.php`, `Golden Fish POS system/admin/sales_analytics.php` | `inventory_items`, `inventory_batches`, `product_inventory_recipes`, `inventory_movements`, `orders`, `order_items`, `products`, `users` |
-
-Live inventory starts empty by design. An administrator must enter actual stock and configure each product's recipe before that product will deduct stock when paid; products without a configured recipe remain sellable and are flagged on the dashboard and receipt. No sample inventory or recipes are inserted. Live analytics includes paid orders only, excludes void/pending orders, and reports historical orders without staff attribution separately.
+`database/schema.sql` defines table structure only and does not seed login accounts or business records. Live inventory starts empty by design, and products without configured recipes remain sellable while being flagged on the dashboard and receipt until recipes are configured.
 
 ---
 
-## 🚀 Getting Started Locally (XAMPP)
+## 4. Download and Prepare the Application
 
-1. Start Apache and MySQL in the XAMPP Control Panel.
-2. The PHP modules connect to the local `goldenfish_db` database through `config/database.php` (default XAMPP credentials: `root` with an empty password).
-3. Use `database/schema.sql` only to create a fresh, empty database. It defines structure only and does not create login accounts or import business records.
-4. For an existing database, back it up and apply `database/add_member_loyalty.sql` and `database/add_inventory_management.sql` once each, if their changes are not already present. The inventory migration creates the inventory tables only; it does not add stock or product recipes.
-5. Open `http://localhost/Golden-Fish-F-B-POS/` to reach the authenticated dashboard, or go to `http://localhost/Golden-Fish-F-B-POS/Golden%20Fish%20POS%20system/login.php` to sign in. Product administration, inventory configuration and order voiding are restricted to the `admin` role.
-6. After signing in, use the shared navigation for Ordering, Inventory, Member Registration and Sales Analytics. Configure real stock batches and product recipes before relying on automatic stock tracking.
-7. Do not re-run one-time migrations against a database where their tables or columns already exist.
+1. Download and install XAMPP (default `C:\xampp`) from `https://www.apachefriends.org/`.
+2. Extract the submitted project archive or clone/download the repository into `C:\xampp\htdocs` (for example, `C:\xampp\htdocs\Golden-Fish-F-B-POS\`).
+3. Confirm that `index.php` and the module folders (`Golden Fish POS system/`, `ProdManage&odering/`, `config/`, and `database/`) are in place.
 
 ---
 
-## 🗄️ Database
+## 5. Start the Server and Import the Database
 
-`database/schema.sql` is the canonical structure-only schema. Existing databases may need one-time migrations for authentication/member integration, order attribution, member links, loyalty and inventory; back up first and do not run a migration twice. The original `golden_fish_pos_db` database is retained locally as a rollback source.
+1. Open the **XAMPP Control Panel** and click **Start** for **Apache** and **MySQL** so both services show as running.
+2. Open `http://localhost/phpmyadmin` in your web browser, select **New**, create a database named `goldenfish_db` (using `utf8mb4` collation), and import `database/schema.sql` for a fresh database.
+3. If updating an existing database, back it up first and apply `database/add_member_loyalty.sql` and `database/add_inventory_management.sql` **once each** only if those tables or columns are not already present—do not re-run one-time migrations twice.
 
-The application retains separate `members` and `customers` tables for compatibility. New orders can be linked to an active registered member through `orders.member_id`; the existing `loyalty_transactions` ledger now tracks member points. Pending orders reserve redeemed points, successful payment records redemption and earning once, and voiding a paid order reverses the order's net point effect. The policy is 1 point per whole RM 1 paid after discounts and 100 points for RM 2 off. A member can redeem only in 100-point increments, and a discount cannot reduce an order total to zero. Payment refunds remain outside this system; a paid-order void does not issue a refund.
+---
 
-For existing databases, back up first and apply `database/add_member_loyalty.sql` once. The migration adds the redeemed-points order field and member-linked ledger support; do not re-run it. Historical orders and legacy customer point records are not automatically assigned or converted.
+## 6. Configure the Database
 
-The inventory migration is `database/add_inventory_management.sql`. It creates item and batch records, product recipes, and an auditable movement ledger without seeding business data. Record real opening stock as a stock batch; do not set stock by editing or deleting movement history. Sales deduct configured recipes using available, non-expired batches, and voided paid orders receive a reversal movement. A product without an active recipe does not deduct stock, and the dashboard indicates this configuration gap.
+1. Open `config/database.php` and verify the database connection settings for `goldenfish_db`.
+2. Default local XAMPP settings use `root` with an empty password; update the host, port, username, or password if your local MySQL configuration differs.
+3. Do not commit real production credentials or sensitive secrets to public repositories.
+
+---
+
+## 7. Run and Log In
+
+1. Keep **Apache** and **MySQL** running in XAMPP.
+2. Open `http://localhost/Golden-Fish-F-B-POS/` or `http://localhost/Golden-Fish-F-B-POS/Golden%20Fish%20POS%20system/login.php` in your browser (do not open `.php` files by double-clicking them in File Explorer).
+3. Sign in with an authorized **Administrator** (`admin`) or **Staff** account configured in your local database.
+
+---
+
+## 8. Demonstration Procedure
+
+1. **Sign In & Navigation:** Log in as an administrator and verify access to the left sidebar (`Dashboard`, `Staff Accounts`, `Product Management`, `Inventory`, `Orders`, `Member Registration`, `Sales Analytics`, `Change Password`) and `Sign out`.
+2. **Staff Registration:** Create a new staff account with full name, 12-digit IC without dashes, username, and matching password/confirmation; verify automatic Staff ID assignment, search/filter results, edit details, reset passwords, or toggle active/inactive status.
+3. **Inventory Management:** Add an inventory item with unit, low-stock threshold, optional initial batch quantity, unit cost, batch code, and expiry date; configure a product recipe; log a stock wastage entry (`Expired`, `Spoiled`, `Damaged`, `Spillage`) and confirm stock level and movement history updates.
+4. **Sales Analytics:** Filter by preset period (`Today`, `This Week`, `This Month`, `This Year`) or apply a valid `From` / `To` date range; verify KPI cards, sales performance trend, and employee sales performance for paid orders, and test **Export CSV** and **Print / Save PDF**.
+5. **Ordering & Role Access:** Create an order, link an active member if applicable, complete payment, and confirm restricted actions (product administration, inventory setup, order voiding) are protected by role checks.
+
+---
+
+## 9. Troubleshooting
+
+| Problem | Solution |
+| --- | --- |
+| **Apache or MySQL will not start** | Inspect XAMPP logs and check for port conflicts (such as port 80 or 3306); adjust ports and URLs if needed. |
+| **404 Not Found** | Verify the folder name under `C:\xampp\htdocs` and ensure the requested path matches the project directory. |
+| **Database connection failed** | Start MySQL and confirm the database name (`goldenfish_db`), host, port, and credentials in `config/database.php`. |
+| **Table does not exist or migration error** | Import `database/schema.sql` into `goldenfish_db`, or apply one-time migration scripts only once after backing up. |
+| **Login or access fails** | Verify the user account exists, password hash matches, role permissions allow access, and session/CSRF state is valid. |
+| **Stock not deducting after order** | Check that the product has an active recipe in **Inventory > Recipes** and available stock batches exist. |
+
+---
+
+## 10. Stop, Restart and Reset
+
+* **Stop:** Log out of the application, close the browser, and click **Stop** for **Apache** and **MySQL** in the XAMPP Control Panel.
+* **Restart:** Click **Start** for **Apache** and **MySQL** in XAMPP Control Panel and reopen the application URL in your browser.
+* **Reset Local Test Data:** Export a backup of `goldenfish_db` via phpMyAdmin first, then recreate `goldenfish_db` and re-import `database/schema.sql` (and required one-time migrations) to start fresh locally.
+
+---
+
+## 11. Online Access and Security
+
+* Local XAMPP is intended for local development and testing, while the live deployment runs on Railway (`golden-fish-f-b-pos-production.up.railway.app`).
+* Enforce HTTPS, role-based access control, prepared statements, CSRF protection, password hashing, and output escaping, and never expose real credentials or unverified personal data publicly.
+
+---
+
+## 12. Submission and Support
+
+* **Submission Contents:** Include the complete source code, `config/database.php`, `database/schema.sql`, migration scripts, and this `README` (plus repository access / live URL details as required by your assignment brief).
+* **Pre-Submission Verification:** Test the installation and module workflows on a clean setup before submission, and record your actual test date, operating system, PHP version, and test results.
+* **Known Scope Notes:** Live sales analytics covers **Paid** orders only (excluding **Pending** and **Void** orders), and products without configured recipes do not deduct inventory stock until recipes are set up.
