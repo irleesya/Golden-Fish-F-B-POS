@@ -86,6 +86,16 @@ golden-fish-pos/
 2. Open `http://localhost/Golden-Fish-F-B-POS/` or `http://localhost/Golden-Fish-F-B-POS/Golden%20Fish%20POS%20system/login.php` in your browser (do not open `.php` files by double-clicking them in File Explorer).
 3. Sign in with an authorized **Administrator** (`admin`) or **Staff** account configured in your local database.
 
+## 🚀 Live Demo
+
+Check out the live application here: **[Live App Link]([https://your-demo-link.com](https://golden-fish-f-b-pos-production.up.railway.app/Golden%20Fish%20POS%20system/login.php))**
+
+You can test the application using the following demo credentials:
+
+| Role | Username | Password |
+| **Admin** | `Admin` | `gffnb10` |
+| **Staff** | `Eddie` | `EddieTang123` |
+
 ---
 
 ## 8. Demonstration Procedure
